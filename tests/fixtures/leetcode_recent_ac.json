@@ -1,0 +1,24 @@
+{
+  "recentACSubmissions": [
+    {
+      "submissionId": 1001,
+      "submitTime": 1797595200,
+      "question": {
+        "title": "Two Sum",
+        "translatedTitle": "两数之和",
+        "titleSlug": "two-sum",
+        "questionFrontendId": "1"
+      }
+    },
+    {
+      "submissionId": 1000,
+      "submitTime": 1797465600,
+      "question": {
+        "title": "Add Two Numbers",
+        "translatedTitle": "两数相加",
+        "titleSlug": "add-two-numbers",
+        "questionFrontendId": "2"
+      }
+    }
+  ]
+}

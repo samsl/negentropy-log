@@ -1,0 +1,34 @@
+{
+  "userProfilePublicProfile": {
+    "username": "alice"
+  },
+  "userProfileUserQuestionProgress": {
+    "numAcceptedQuestions": [
+      {"difficulty": "EASY", "count": 4},
+      {"difficulty": "MEDIUM", "count": 2},
+      {"difficulty": "HARD", "count": 1}
+    ],
+    "numFailedQuestions": [
+      {"difficulty": "EASY", "count": 1},
+      {"difficulty": "MEDIUM", "count": 0},
+      {"difficulty": "HARD", "count": 0}
+    ],
+    "numUntouchedQuestions": [
+      {"difficulty": "EASY", "count": 0},
+      {"difficulty": "MEDIUM", "count": 0},
+      {"difficulty": "HARD", "count": 0}
+    ]
+  },
+  "userProfileUserQuestionSubmitStats": {
+    "acSubmissionNum": [
+      {"difficulty": "EASY", "count": 6},
+      {"difficulty": "MEDIUM", "count": 3},
+      {"difficulty": "HARD", "count": 1}
+    ],
+    "totalSubmissionNum": [
+      {"difficulty": "EASY", "count": 8},
+      {"difficulty": "MEDIUM", "count": 5},
+      {"difficulty": "HARD", "count": 2}
+    ]
+  }
+}

@@ -1,0 +1,190 @@
+# Changelog
+
+本项目按日期记录用户可见的变更；详细设计与代码库状态见 Obsidian Vault（`项目/negentropy-log/`）。
+
+## 2026-12-19
+
+### 第一期：LeetCode CN 竖切片
+
+- 搭建 FastAPI + SQLite（SQLAlchemy 2 + Alembic）项目骨架，启用 WAL / busy_timeout，提供 Alembic 初始迁移。
+- 新增 LeetCode CN 公开数据连接器：
+  - `/graphql/`：公开资料、唯一通过题目数、接受 / 总提交次数；
+  - `/graphql/noj-go/`：提交日历、当前 streak、最近通过的提交；
+  - 支持当前年同步与 `--all-years` 历年提交日历回填。
+- 新增统一入库链路：先保存 `raw_record`，再规范化到 `metric_point` / `activity_event`；唯一约束 + UPSERT，重复同步幂等；解析失败后可用 `replay` 重放。
+- 新增 5 个力扣指标 + 最近通过事件；区分 flow（每日提交）与 gauge（累计快照 / streak）。
+- 新增 API：`/healthz`、`/api/v1/sources`、`/api/v1/sources/{source}/sync`、`/api/v1/sync-runs`、`/api/v1/metrics`、`/api/v1/summary`、`/api/v1/events`、`/api/v1/meta/metrics`。
+- 新增 CLI：`init-db`、`sync leetcode [--all-years]`、`replay`；提供可选进程内 APScheduler（默认关闭）。
+- 新增测试：规范化、连接器端点、同步幂等 / 失败留痕、API；第一版完成时 **20 项全部通过**。
+- 文档收敛：设计文档迁入 Obsidian Vault 的 `项目/negentropy-log/`；仓库内只保留 `README.md`、`CHANGELOG.md`、`AGENTS.md`。
+- 第一版尚未实现：Duolingo、Apple Health、抖音 / 小红书、前端、设备推送、API 鉴权；仓库未初始化 git，未添加 `LICENSE`。
+
+### Duolingo 公开数据接入
+
+- 新增 Duolingo 公开接口连接器：`GET https://www.duolingo.com/2017-06-30/users?username=<name>`，获取当前总 XP、streak、课程明细；不保存登录态，不传 `fields` 参数。
+- 新增 3 个 Duolingo 指标：`duolingo.total_xp`（gauge）、`duolingo.current_streak`（gauge）、`duolingo.xp_daily`（flow，由相邻两天的总 XP 快照差值推导，`details.derived=true`）。
+- 同步编排重构为多数据源通用实现：`app/services/sync.py` 统一处理 source / 账号 / sync_run / raw / 规范化 / 派生指标；`--all-years` 仅 LeetCode 生效。
+- API `POST /api/v1/sources/{source}/sync` 支持 `leetcode` / `duolingo`，补充 400（选项不适用）、409（用户名未配置）等错误映射；CLI 支持 `sync duolingo` 和 `replay --source duolingo`。
+- 调度按来源分别创建任务：LeetCode 默认 01:00，Duolingo 默认 23:30（晚间同步更利于按天推导 XP）。
+- 新增 `.env.example` 配置：`DUOLINGO_USERNAME`、`DUOLINGO_TIMEOUT`、`DUOLINGO_SYNC_HOUR`、`DUOLINGO_SYNC_MINUTE`。
+- 新增 Duolingo 连接器、规范化、每日 XP 推导与 API 测试；当前测试 **29 项全部通过**。
+
+## 2026-12-21
+
+### Duolingo 历史打卡与年度统计
+
+- 支持可选 `DUOLINGO_JWT`：配置后拉取 `GET /2017-06-30/users/{id}/xp_summaries?startDate=1970-01-01`，获取全历史每日 XP、学习时长、session 数与 streak 信息；未配置 JWT 时继续用公开快照与推导值。
+- `xp_summaries` 的每日值写入 `duolingo.xp_daily`（`details.derived=false`, `details.source=xp_summaries`）；快照推导值（`derived=true`）不会再覆盖权威历史。
+- 新增年度统计服务与接口 `GET /api/v1/duolingo/yearly?year=YYYY`：活跃天数、streak 延长天数、总 XP、sessions、学习分钟、当前 streak、年内最长连续、首末活跃日与月度明细。
+- 新增 CLI：`report duolingo --year 2026`。
+- 补充 JWT / 历史解析 / 权威优先级 / 年度报告 API 测试；当前测试 **35 项全部通过**。
+
+### Obsidian 首页看板与数据导出
+
+- 新增 `app/services/obsidian_export.py`：按年输出 LeetCode / Duolingo 每日值、当前 streak、年度活跃天数、总提交 / 总 XP 与累计指标，写入 Vault 的 `项目/negentropy-log/data/negentropy-dashboard.json`。
+- 新增配置 `OBSIDIAN_DASHBOARD_PATH` 与 CLI `export obsidian [--year]`；`sync` 成功后配置了路径会自动刷新导出，失败不会影响主数据同步。
+- Obsidian `首页.md` 新增全宽 LEARNING 卡片：两个来源的年度热力图（按月、未来日标注）、当前连续天数、年度活跃 / 总量、累计统计与刷新按钮。
+- 补充导出服务和同步后自动导出测试；当前测试 **38 项全部通过**。
+- 热力图单元格由原生 `title` 改为自定义 hover / 点击 tooltip，避免 Obsidian 中悬停不显示；增加日期与数值提示。
+
+### LeetCode 题目明细与看板 v2
+
+- 支持可选 LeetCode 登录态：读取 `LEETCODE_CN_SESSION` + `LEETCODE_CN_CSRF_TOKEN`，校验登录用户后拉取 `userProgressQuestionList`（已解题 / 难度）与 `submissionList`（当前年通过提交、题目、时间；`--all-years` 回填历年）。
+- 通过提交事件补充难度、题号、slug、语言；当前年通过记录与活跃日可从事件时间线查询。
+- 看板导出升级为 v2：每日记录增加 `active` 与 LeetCode `problems`（题目名 / 难度 / slug），source 增加 `difficulty`；Duolingo 每日值改为学习分钟，并移除首页 XP / 课程展示。
+- `首页.md` LEARNING 卡片改为图标 tab 切换两个热力图；顶部常驻双源总览（当前 streak、年度活跃、总量、LeetCode 难度、Duolingo 累计学习时间）。LeetCode 悬停显示通过题目及难度，Duolingo 悬停只显示日期与学习时间。
+- 新增 LeetCode 登录态 / 题目明细与看板 v2 测试；当前测试 **39 项全部通过**。
+
+### Apple Health 导出导入
+
+- 新增 `app/connectors/apple_health.py`：用 SAX 流式解析 Apple Health `export.zip` / `export.xml`，按月份生成 raw 分片；每日步数按 iPhone 优先、缺 iPhone 时取当日最多其他来源，workout 存事件（类型、时间、时长、热量、距离、来源）。
+- 新增 `apple_health.steps_daily` 指标和 `apple_health.workout` 事件；新增 CLI `import apple_health <path>`，支持 `--archive-dir`；原始导出按内容哈希归档到 `data/apple_health/imports/`。
+- Apple Health 导入复用 `sync_connector` / `ingestion`，状态、raw、指标和事件幂等；API 触发同步时提示改用 CLI 导入。首页暂未接入 Apple Health。
+- 补充 XML/ZIP 解析、来源选择、workout 规范化、归档、幂等导入和错误用例；当前测试 **43 项全部通过**。
+- 解析器 v2 增加 `WorkoutStatistics` 的活动能量 / 距离兜底、`HKWorkoutActivityTypeJumpRope` 映射，并对 raw 重放增加按写入顺序的确定性。
+- 已用真实 Apple Health 导出验证导入、归档和按天汇总；原始健康数据只保存在本地。
+
+### Obsidian HEALTH 卡片与品牌色热力图
+
+- 看板导出升级到 v3：顶层新增 `health`，输出 Apple Health 2026 年每日步数、活跃天数、总步数、日均步数，以及 workout 次数、运动天数、总时长和热量；学习来源仍在 `sources[]`。
+- `首页.md` 新增独立 HEALTH 卡片（不和学习混在一起）：顶部 Apple Health 总览，下面是每日步数热力图；底部的更新时间和刷新 / 项目按钮移到 HEALTH 卡片。
+- 三个热力图改用品牌色系：LeetCode `#FFA116`、Duolingo `#58CC02`、Apple Health `#FF3B30`；空值、未来日描边、今日描边和 Duolingo 缺时长斜纹也跟随品牌色。
+- 导出测试扩展现有断言，覆盖 `health` 分离结构、步数 / 运动汇总和 v3 版本。
+
+### Apple Health 运动热力图与品牌卡片联动
+
+- 看板导出升级到 v4：`health` 拆分 `heatmap`（每日运动分钟数、活跃天数、总时长、次数）、`steps`（步数汇总）和 `workouts`（次数 / 天数 / 时长 / 热量）；Apple Health heatmap 改为按运动时长着色，tooltip 同时显示分钟数与运动次数。
+- LEARNING / HEALTH 卡片继续分开展示；Apple Health 卡片顶部改为运动概览，步数作为补充统计保留。
+- LEARNING 卡片外边框随当前 tab 切换为 LeetCode 橙 / Duolingo 绿；LeetCode / Duolingo / Apple Health 常驻汇总卡的边框、背景和主数字改为对应品牌色；active tab 使用品牌浅色背景和品牌下划线。
+- DSH WEB 卡片新增 DeepSeek logo，标题、边框、状态点和主按钮使用 DeepSeek 蓝（`#5786FE`）。
+- 更新导出测试覆盖 v4 的 `heatmap` / `steps` / `workouts` 分离结构；当前测试 43 项通过。
+
+### Apple Health 运动 tooltip 明细
+
+- 看板导出升级到 v5：`health.heatmap.days` 增加 `workouts`，逐条保存运动类型、开始时间、时长、卡路里；日汇总仍保留运动分钟数和次数。
+- HEALTH 热力图悬停改为列出当天每次运动：类型、开始时间、时长、消耗卡路里；缺少卡路里时显示“卡路里未记录”。更新了导出测试，当前测试 43 项通过。
+
+## 2026-12-21
+
+### 登录态降级、首页 token 告警与 12:00 自动同步
+
+- LeetCode session / Duolingo JWT 失效时不再中断同步：继续采集公开资料，抛出的 `ConnectorAuthError` 被连接器捕获，`meta.auth_status=expired`、`meta.auth_error` 保留原因；新成功后恢复 `ok`。
+- LeetCode 降级时跳过 `recent_ac` 信封，避免低明细事件覆盖已有题目难度；Duolingo 降级时继续用公开快照推导每日 XP。
+- 看板导出升级到 v6：顶层新增 `alerts[]`，根据 `source_account.state.auth_status` 输出 token 更新告警；首页 hero 与卡片之间显示“需要更新登录态”提示条，更新 token 并重新同步后自动消失。
+- 支持通过 `.env` 开启进程内调度（`SCHEDULER_ENABLED=true`）；示例 LaunchAgent 用 `caffeinate` 保持 API 进程常驻。
+- 补充 LeetCode / Duolingo 降级测试与看板告警测试；当前测试 **46 项全部通过**。
+
+### Apple Health 运动推送接口（后续更正：系统 Shortcut 无读取 workout 动作）
+
+- 新增 `POST /api/v1/ingest/apple-health/workout`，请求头 `X-Ingest-Token` 校验 `APPLE_HEALTH_INGEST_TOKEN`；非回环客户端只能访问 ingest 路由，其余 API 仍仅限本机。
+- 接收 `uuid`、`type`、`start`、`end`、`energy_kcal` 等字段；兼容 Shortcut 友好运动类型（如 Running）和带单位的能量字符串；同一 UUID 幂等，无 UUID 时按类型 / 开始 / 结束时间生成 key。
+- workout 推送复用 `sync_connector` / raw / `activity_event` 链路，成功后自动刷新看板；新增 `app/services/apple_health_push.py`、`app/api/v1/ingest.py`、配置与测试。
+- 最初计划让 Shortcut 自动化每天 23:30 运行；后续确认系统 Shortcut 没有读取 workout 的动作，实际改用 MyActivityLog（见下）。Apple Health 历史仍通过 `export.zip` 导入。注意：Mac 系统真正睡眠 / 合盖时收不到请求，熄屏但保持唤醒时正常。
+
+## 2026-12-21
+
+### MyActivityLog 免费 App 同步与 workout 去重
+
+- 新增 MyActivityLog 兼容接口：`POST /api/v1/workouts`（单个或数组）、`GET /api/v1/workouts`（连接检查 / 列表）和 `GET /api/health`；使用同一 `APPLE_HEALTH_INGEST_TOKEN`，请求头兼容 `X-API-Key` / `X-Ingest-Token`。
+- Apple Health workout 外部键统一为 `normalized activity_type + 开始时间 + 结束时间` 的 SHA-256（`workout_external_key`）；XML 历史、Shortcut 和 MyActivityLog 共用同一 key，避免同步全部历史时重复；UUID 保留在 `details.source_uuid`。
+- 已为现有 Apple Health workout 迁移 canonical 外部键，去重后保持唯一。
+- MyActivityLog 批量同步复用 `ingest_apple_health_workouts` / `sync_connector`，成功后只刷新一次看板。
+- API 远端限制扩展到 `/api/v1/workouts` 和 `/api/health`；`APPLE_HEALTH_INGEST_TOKEN` 目前可写 workout、读取 workout 列表和健康检查，读不到其他来源数据。
+- HEALTH 卡片移除步数、日均步数与“步数概览”标题；步数指标 / 历史 JSON 字段保留，暂不展示。
+- 补充 MyActivityLog 批量、鉴权、连接检查、跨来源去重测试；当前测试 **50 项全部通过**。
+
+## 2026-12-21
+
+### 修复 MyActivityLog 首次同步 HIIT 重复
+
+- MyActivityLog 把 HIIT 发送为 `hiit`，而 XML 用 `HKWorkoutActivityTypeHighIntensityIntervalTraining`；旧映射未覆盖，历史全量同步会出现重复 workout。
+- 增加 `hiit` 别名映射；推送时同类型 ±5 秒容差匹配已有事件，并用 `external_key_override` 复用旧 key，解决 1 秒级时间差。
+- 已修复 HIIT 映射并清理重复事件：合并 UUID / 标题 / 类型后去重，重新导出看板。
+- 当前测试 50 项通过。
+
+## 2026-12-21
+
+### 健康卡片显示平均每次运动热量
+
+- `health.workouts` 新增 `average_energy_kcal`（按有热量记录的 workout 求平均）；HEALTH 卡片底部改为“总消耗 / 平均每次”两项统计。
+- 重新导出看板验证 workout 汇总数据；当前测试 50 项通过。
+
+## 2026-12-21
+
+### 移除首页看板底部 footer
+
+- 删除 HEALTH 卡片底部的「negentropy-log · 更新于 …」、查看项目、刷新按钮及对应 CSS / 日期格式化代码；`generated_at` 仍保留在导出 JSON 中。
+- 首页现在直接以 HEALTH 卡片结束，重新打开或刷新 Obsidian 首页即可读取最新数据。
+
+## 2026-12-23
+
+### 抖音作品发布导入与 CREATION 首页卡片
+
+- 新增 `app/connectors/douyin.py`：用纯标准库解析抖音创作者中心「作品列表导出.xlsx」，标准化 `douyin.video_published` 事件（标题首行摘要、完整标题、体裁、审核状态与原始指标）。
+- 新增 CLI `import douyin <path>`：原始 xlsx 归档到 `data/douyin/imports/`，按发布时间生成稳定外部键，重复导入幂等；导入成功后自动刷新看板。
+- 已用真实抖音创作者导出验证导入，原始 xlsx 只归档在本地。
+- 看板升级到 v7：顶层新增 `creation`，CREATION 卡片按天显示发布数量、上传日期、最近上传；悬停展示当天视频时间、标题与非公开状态。
+- 首页顶部品牌改为「熵减日志」。
+- 新增 Douyin 解析 / 导入 / 看板 creation 测试；当前测试 **51 项通过**。
+
+### 抖音播放量 / 粉丝增量、自动导出与 Klomimory 学习热力
+
+- 看板升级到 v8：`creation` 新增 `total_views`、`follower_gain`、`days[].upload_count` 与 `days[].videos[].views`；`days[].value` 改为“当天发布视频的当前累计播放量合计”。CREATION 卡片顶部改为显示「粉丝增量 / 播放总量」，热力图按播放量着色，悬停显示每条视频播放量；移除热力图下方上传日期列表。
+- 抖音品牌 icon 换成多色抖音音符 logo（青 / 红 / 黑），卡片和热力图继续使用抖音红主题。
+- 新增 `scripts/douyin_daily.py`：用 AppleScript 在独立 Chrome 窗口中打开旧版数据页、切换「投稿列表」、刷新并导出作品列表，然后调用 `import_douyin` 入库并关闭窗口；不保存 Cookie。LaunchAgent 模板每天 23:30 运行。
+- 自动脚本需要 Chrome 已登录创作者中心并开启「查看 → 开发者 → 允许 Apple 事件中的 JavaScript」；未开启时脚本会给出明确提示并写日志。
+- LEARNING 卡片新增 Klomimory 词卡复习来源，直接读取插件 `activityLog`：紫色 brain 图标、年度复习卡片数、当前连续天数与热力图；原 WORD REVIEW 卡片移除，今日 / 日历卡片改为各占一半宽度。
+- 当前测试 **51 项通过**。
+
+### 首页布局调整与小红书采集入口
+
+- 抖音 CREATION 卡片改为黑色主题：深色卡片 / 汇总区 / 热力图，青色标题与播放数字、红色粉丝增量、白字多色抖音音符 logo。
+- 删除 CALENDAR 与 SHORTCUTS 卡片；TODAY 与 UPNEXT 按 4:8 布局，窗口变窄时堆叠。
+- UPNEXT 改为本周 7 天日历：周一至周日每天显示待办（可勾选、可打开），当前日期用紫色边框、浅紫背景和日期胶囊高亮。
+- 新增 `app/connectors/xiaohongshu.py` 与 `app/services/xiaohongshu_import.py`，支持导入小红书创作服务平台导出的「笔记列表明细表.xlsx」（第 2 行表头、inlineStr），解析为 `xiaohongshu.note_published` 事件并归档原始 xlsx；官方导出没有笔记 ID，使用标题 + 发布时间做稳定键。
+- 新增 CLI `import xiaohongshu <path>` 与 `replay --source xiaohongshu`；当前仅打通采集入口，首页卡片和自动导出尚未接入。
+- 当前测试 **53 项通过**。
+
+### DSH Token、小红书自动同步与飞书式周历
+
+- 新增 `app/connectors/dsh.py`：流式读取 `~/.dsh/sessions/**/session.v*.jsonl.zstd`，按日汇总 assistant usage 为 `dsh.tokens_daily`（未缓存输入 / 输出 / 缓存读取 / 缓存写入），API 进程每小时第 7 分钟同步。
+- 看板升级到 v9：新增 `dsh_tokens` 本周 7 天序列；首页 DSH WEB 状态卡内嵌本周 Token 折线图，原来的独立 DSH TOKENS 卡片移除。
+- 抖音自动导出改为在 `content/manage` 页面点击「导出数据」，不再依赖旧版「投稿列表」标签；已实跑成功。抖音 CREATION 卡片改为白底、黑色边框、黑灰色热力色块。
+- 小红书导入已用真实导出验证；新增 `scripts/xiaohongshu_daily.py`，每天 23:45 通过 Chrome 点击「导出数据」并导入。
+- UPNEXT 改为飞书 / Teams 式本周 7 天时间网格；任务无时间时按渠道默认（小红书 09:00 / 抖音 08:00 / 计划 20:00），任务 frontmatter 可用 `time` / `end_time` 覆盖，当前日期列高亮。
+- 当前测试 **55 项通过**。
+
+### 小红书首页卡片与 DSH 折线图收紧
+
+- 看板升级到 v10：新增顶层 `xiaohongshu`，包含笔记总数、活跃天数、观看 / 曝光 / 点赞 / 收藏 / 评论 / 分享 / 涨粉，以及按发布日汇总的观看量和笔记明细。
+- 首页新增独立的 CREATION / 小红书发布日历卡片，展示涨粉 / 观看、点赞 / 收藏 / 曝光和观看量热力图；悬停查看每篇笔记。
+- DSH WEB 卡内 Token 折线图缩小：最大宽度 960px、降低图表高度和字号，保持本周折线展示。
+- 当前测试 **56 项通过**。
+
+### 合并发布卡片与公开仓库整理
+
+- 看板 JSON 升级到 v11：小红书来源并入 `creation.sources[]`，与抖音共享一个 CREATION 卡片，用 tab 切换两个来源的热力图；v10 顶层 `xiaohongshu` 已移除。
+- 首页 CREATION 同时展示抖音和小红书摘要；抖音保持白底黑边黑块，小红书使用红色品牌色。
+- README 重写为公开仓库说明：项目动机、支持的数据源、配置、接入步骤、自动同步、隐私和限制。
+- 补齐 `.gitignore` 与不包含个人信息的 LaunchAgent 示例；测试 fixture 和本地路径已脱敏。
+- 当前测试 **56 项通过**。

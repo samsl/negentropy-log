@@ -1,0 +1,56 @@
+{
+  "summaries": [
+    {
+      "date": 1797379200,
+      "gainedXp": 0,
+      "numSessions": 0,
+      "totalSessionTime": 0,
+      "streakExtended": false,
+      "frozen": true,
+      "dailyGoalXp": 1,
+      "repaired": false,
+      "shielded": false,
+      "streakProtected": false,
+      "userId": 123456
+    },
+    {
+      "date": 1797465600,
+      "gainedXp": 632,
+      "numSessions": 5,
+      "totalSessionTime": 800,
+      "streakExtended": true,
+      "frozen": false,
+      "dailyGoalXp": 1,
+      "repaired": false,
+      "shielded": false,
+      "streakProtected": false,
+      "userId": 123456
+    },
+    {
+      "date": 1797552000,
+      "gainedXp": 700,
+      "numSessions": 6,
+      "totalSessionTime": 900,
+      "streakExtended": true,
+      "frozen": false,
+      "dailyGoalXp": 1,
+      "repaired": false,
+      "shielded": false,
+      "streakProtected": false,
+      "userId": 123456
+    },
+    {
+      "date": 1797638400,
+      "gainedXp": 500,
+      "numSessions": 4,
+      "totalSessionTime": 600,
+      "streakExtended": true,
+      "frozen": false,
+      "dailyGoalXp": 1,
+      "repaired": false,
+      "shielded": false,
+      "streakProtected": false,
+      "userId": 123456
+    }
+  ]
+}

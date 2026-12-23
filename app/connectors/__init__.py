@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from app.connectors.apple_health import SITE as APPLE_HEALTH_SITE
+from app.connectors.apple_health import SOURCE as APPLE_HEALTH_SOURCE
+from app.connectors.apple_health import (
+    AppleHealthConnector,
+    normalize_apple_health,
+)
+from app.connectors.base import (
+    Connector,
+    ConnectorAuthError,
+    ConnectorError,
+    ConnectorPullResult,
+    ConnectorSchemaError,
+    ConnectorUserNotFound,
+    EventDraft,
+    MetricDraft,
+    NormalizedDraft,
+    Normalizer,
+    RawEnvelope,
+)
+from app.connectors.douyin import SITE as DOUYIN_SITE
+from app.connectors.douyin import SOURCE as DOUYIN_SOURCE
+from app.connectors.douyin import (
+    DouyinConnector,
+    normalize_douyin,
+)
+from app.connectors.dsh import SITE as DSH_SITE
+from app.connectors.dsh import SOURCE as DSH_SOURCE
+from app.connectors.dsh import DshUsageConnector, normalize_dsh
+from app.connectors.duolingo import SITE as DUOLINGO_SITE
+from app.connectors.duolingo import SOURCE as DUOLINGO_SOURCE
+from app.connectors.duolingo import (
+    DuolingoConnector,
+    normalize_duolingo,
+)
+from app.connectors.leetcode_cn import SITE as LEETCODE_SITE
+from app.connectors.leetcode_cn import SOURCE as LEETCODE_SOURCE
+from app.connectors.leetcode_cn import (
+    LeetCodeCNConnector,
+    normalize_leetcode_cn,
+)
+from app.connectors.xiaohongshu import SITE as XIAOHONGSHU_SITE
+from app.connectors.xiaohongshu import SOURCE as XIAOHONGSHU_SOURCE
+from app.connectors.xiaohongshu import (
+    XiaohongshuConnector,
+    normalize_xiaohongshu,
+)
+
+
+def get_normalizer(source: str, site: str = "") -> Normalizer:
+    if source == APPLE_HEALTH_SOURCE and site == APPLE_HEALTH_SITE:
+        return normalize_apple_health
+    if source == LEETCODE_SOURCE and site == LEETCODE_SITE:
+        return normalize_leetcode_cn
+    if source == DUOLINGO_SOURCE and site == DUOLINGO_SITE:
+        return normalize_duolingo
+    if source == DOUYIN_SOURCE and site == DOUYIN_SITE:
+        return normalize_douyin
+    if source == XIAOHONGSHU_SOURCE and site == XIAOHONGSHU_SITE:
+        return normalize_xiaohongshu
+    if source == DSH_SOURCE and site == DSH_SITE:
+        return normalize_dsh
+    raise ValueError(f"No normalizer registered for source={source!r} site={site!r}")
+
+
+__all__ = [
+    "APPLE_HEALTH_SITE",
+    "APPLE_HEALTH_SOURCE",
+    "DOUYIN_SITE",
+    "DOUYIN_SOURCE",
+    "DSH_SITE",
+    "DSH_SOURCE",
+    "DUOLINGO_SITE",
+    "DUOLINGO_SOURCE",
+    "LEETCODE_SITE",
+    "LEETCODE_SOURCE",
+    "XIAOHONGSHU_SITE",
+    "XIAOHONGSHU_SOURCE",
+    "AppleHealthConnector",
+    "Connector",
+    "ConnectorAuthError",
+    "ConnectorError",
+    "ConnectorPullResult",
+    "ConnectorSchemaError",
+    "ConnectorUserNotFound",
+    "DouyinConnector",
+    "DshUsageConnector",
+    "DuolingoConnector",
+    "EventDraft",
+    "LeetCodeCNConnector",
+    "MetricDraft",
+    "NormalizedDraft",
+    "Normalizer",
+    "RawEnvelope",
+    "XiaohongshuConnector",
+    "get_normalizer",
+    "normalize_apple_health",
+    "normalize_douyin",
+    "normalize_dsh",
+    "normalize_duolingo",
+    "normalize_leetcode_cn",
+    "normalize_xiaohongshu",
+]

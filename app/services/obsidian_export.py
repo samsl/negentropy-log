@@ -1,0 +1,879 @@
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, tzinfo
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.connectors import (
+    APPLE_HEALTH_SOURCE,
+    DOUYIN_SOURCE,
+    DSH_SOURCE,
+    DUOLINGO_SOURCE,
+    LEETCODE_SOURCE,
+    XIAOHONGSHU_SOURCE,
+)
+from app.models import ActivityEvent, MetricPoint, SourceAccount
+
+
+@dataclass(frozen=True)
+class _SourceConfig:
+    key: str
+    label: str
+    badge: str
+    daily_metric: str
+    streak_metric: str
+    unit: str
+    lifetime_metrics: tuple[tuple[str, str, str], ...]
+    daily_mode: str = "value"
+    include_difficulty: bool = False
+    include_problems: bool = False
+
+
+_SOURCES = (
+    _SourceConfig(
+        key=LEETCODE_SOURCE,
+        label="LeetCode",
+        badge="LC",
+        daily_metric="leetcode.daily_submissions",
+        streak_metric="leetcode.current_streak",
+        unit="次提交",
+        lifetime_metrics=(
+            ("leetcode.solved_total", "累计通过", "题"),
+            ("leetcode.total_submissions_total", "累计提交", "次"),
+        ),
+        include_difficulty=True,
+        include_problems=True,
+    ),
+    _SourceConfig(
+        key=DUOLINGO_SOURCE,
+        label="Duolingo",
+        badge="DUO",
+        daily_metric="duolingo.xp_daily",
+        streak_metric="duolingo.current_streak",
+        unit="分钟",
+        lifetime_metrics=(),
+        daily_mode="session_minutes",
+    ),
+)
+
+
+def _number(value: float) -> int | float:
+    rounded = round(float(value), 2)
+    return int(rounded) if rounded.is_integer() else rounded
+
+
+def _minutes(value: float) -> int | float:
+    rounded = round(float(value), 1)
+    return int(rounded) if rounded.is_integer() else rounded
+
+
+def _safe_int(value: object) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _latest_metric(
+    session: Session,
+    *,
+    source: str,
+    metric: str,
+) -> MetricPoint | None:
+    return session.scalar(
+        select(MetricPoint)
+        .join(SourceAccount, SourceAccount.id == MetricPoint.account_id)
+        .where(
+            SourceAccount.source == source,
+            MetricPoint.metric == metric,
+        )
+        .order_by(
+            MetricPoint.local_date.desc(),
+            MetricPoint.updated_at.desc(),
+        )
+        .limit(1)
+    )
+
+
+def _lifetime_learning_minutes(session: Session) -> int | float:
+    points = session.scalars(
+        select(MetricPoint)
+        .join(SourceAccount, SourceAccount.id == MetricPoint.account_id)
+        .where(
+            SourceAccount.source == DUOLINGO_SOURCE,
+            MetricPoint.metric == "duolingo.xp_daily",
+        )
+    )
+    seconds = 0
+    for point in points:
+        details = point.details if isinstance(point.details, dict) else {}
+        seconds += _safe_int(details.get("total_session_seconds"))
+    return _minutes(seconds / 60)
+
+
+def _lifetime_stats(
+    session: Session,
+    config: _SourceConfig,
+) -> list[dict[str, Any]]:
+    stats: list[dict[str, Any]] = []
+    for metric, label, unit in config.lifetime_metrics:
+        point = _latest_metric(session, source=config.key, metric=metric)
+        if point is None:
+            continue
+        stats.append(
+            {
+                "label": label,
+                "value": _number(point.value),
+                "unit": unit,
+            }
+        )
+    return stats
+
+
+def _daily_values(
+    session: Session,
+    *,
+    config: _SourceConfig,
+    year: int,
+) -> tuple[dict[date, float], float | None, set[date]]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    values = {
+        start_date + timedelta(days=offset): 0.0
+        for offset in range((end_date - start_date).days + 1)
+    }
+
+    if config.daily_mode == "session_minutes":
+        points = session.scalars(
+            select(MetricPoint)
+            .join(SourceAccount, SourceAccount.id == MetricPoint.account_id)
+            .where(
+                SourceAccount.source == config.key,
+                MetricPoint.metric == config.daily_metric,
+                MetricPoint.local_date >= start_date,
+                MetricPoint.local_date <= end_date,
+            )
+        )
+        seconds: dict[date, int] = {day: 0 for day in values}
+        active_dates: set[date] = set()
+        for point in points:
+            details = (
+                point.details
+                if isinstance(point.details, dict)
+                else {}
+            )
+            point_seconds = _safe_int(details.get("total_session_seconds"))
+            seconds[point.local_date] = (
+                seconds.get(point.local_date, 0)
+                + point_seconds
+            )
+            if point.value > 0 or point_seconds > 0:
+                active_dates.add(point.local_date)
+        values = {
+            day: round(value / 60, 1)
+            for day, value in seconds.items()
+        }
+        return values, _minutes(sum(seconds.values()) / 60), active_dates
+
+    rows = session.execute(
+        select(MetricPoint.local_date, func.sum(MetricPoint.value))
+        .join(SourceAccount, SourceAccount.id == MetricPoint.account_id)
+        .where(
+            SourceAccount.source == config.key,
+            MetricPoint.metric == config.daily_metric,
+            MetricPoint.local_date >= start_date,
+            MetricPoint.local_date <= end_date,
+        )
+        .group_by(MetricPoint.local_date)
+    ).all()
+    for day, value in rows:
+        values[day] = values.get(day, 0.0) + float(value or 0.0)
+    return values, None, {day for day, value in values.items() if value > 0}
+
+
+def _problems_by_date(
+    session: Session,
+    *,
+    year: int,
+) -> dict[date, list[dict[str, Any]]]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == LEETCODE_SOURCE,
+            ActivityEvent.kind == "leetcode.accepted_submission",
+            ActivityEvent.local_date >= start_date,
+            ActivityEvent.local_date <= end_date,
+        )
+        .order_by(ActivityEvent.occurred_at, ActivityEvent.id)
+    )
+    by_date: dict[date, list[dict[str, Any]]] = {}
+    seen: set[tuple[date, str]] = set()
+    for event in events:
+        details = event.details if isinstance(event.details, dict) else {}
+        slug = details.get("title_slug")
+        dedupe_key = str(slug or event.title or event.external_key)
+        marker = (event.local_date, dedupe_key)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        title = (
+            details.get("translated_title")
+            or event.title
+            or details.get("title")
+            or "Unknown"
+        )
+        by_date.setdefault(event.local_date, []).append(
+            {
+                "title": str(title),
+                "title_slug": slug,
+                "frontend_id": details.get("question_frontend_id"),
+                "difficulty": details.get("difficulty"),
+            }
+        )
+    return by_date
+
+
+def _difficulty_breakdown(session: Session) -> dict[str, int] | None:
+    point = _latest_metric(
+        session,
+        source=LEETCODE_SOURCE,
+        metric="leetcode.solved_total",
+    )
+    if point is None or not isinstance(point.details, dict):
+        return None
+    by_difficulty = point.details.get("by_difficulty")
+    if not isinstance(by_difficulty, dict):
+        return None
+    result: dict[str, int] = {}
+    for key, label in (
+        ("EASY", "easy"),
+        ("MEDIUM", "medium"),
+        ("HARD", "hard"),
+    ):
+        node = by_difficulty.get(key)
+        if isinstance(node, dict):
+            result[label] = _safe_int(node.get("solved"))
+    return result or None
+
+
+_AUTH_ALERTS = (
+    (
+        LEETCODE_SOURCE,
+        "LeetCode 登录态需要更新",
+        (
+            "LEETCODE_CN_SESSION / LEETCODE_CN_CSRF_TOKEN 已失效；"
+            "公开提交日历和 streak 仍在更新，题目难度明细暂停。"
+        ),
+    ),
+    (
+        DUOLINGO_SOURCE,
+        "Duolingo JWT 需要更新",
+        "DUOLINGO_JWT 已失效；公开资料仍在更新，每日学习时长暂停。",
+    ),
+)
+
+
+def _auth_alerts(session: Session) -> list[dict[str, str]]:
+    alerts: list[dict[str, str]] = []
+    for source, title, message in _AUTH_ALERTS:
+        account = session.scalar(
+            select(SourceAccount)
+            .where(SourceAccount.source == source)
+            .order_by(SourceAccount.id)
+            .limit(1)
+        )
+        state = account.state if account and isinstance(account.state, dict) else {}
+        if state.get("auth_status") == "expired":
+            alerts.append(
+                {
+                    "source": source,
+                    "level": "warning",
+                    "title": title,
+                    "message": message,
+                }
+            )
+    return alerts
+
+
+def _health_payload(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    day_range = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    steps = {day: 0.0 for day in day_range}
+    rows = session.execute(
+        select(MetricPoint.local_date, func.sum(MetricPoint.value))
+        .join(SourceAccount, SourceAccount.id == MetricPoint.account_id)
+        .where(
+            SourceAccount.source == APPLE_HEALTH_SOURCE,
+            MetricPoint.metric == "apple_health.steps_daily",
+            MetricPoint.local_date >= start_date,
+            MetricPoint.local_date <= end_date,
+        )
+        .group_by(MetricPoint.local_date)
+    ).all()
+    for day, value in rows:
+        steps[day] = steps.get(day, 0.0) + float(value or 0.0)
+
+    workouts = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == APPLE_HEALTH_SOURCE,
+            ActivityEvent.kind == "apple_health.workout",
+            ActivityEvent.local_date >= start_date,
+            ActivityEvent.local_date <= end_date,
+        )
+        .order_by(ActivityEvent.occurred_at, ActivityEvent.id)
+    )
+    workout_count = 0
+    workout_days: set[date] = set()
+    workout_minutes: dict[date, float] = {day: 0.0 for day in day_range}
+    workout_counts: dict[date, int] = {day: 0 for day in day_range}
+    workouts_by_day: dict[date, list[dict[str, Any]]] = {}
+    workout_energy = 0.0
+    workout_energy_count = 0
+    for event in workouts:
+        workout_count += 1
+        workout_days.add(event.local_date)
+        workout_counts[event.local_date] = workout_counts.get(event.local_date, 0) + 1
+        details = event.details if isinstance(event.details, dict) else {}
+        duration = details.get("duration_minutes")
+        if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+            workout_minutes[event.local_date] = (
+                workout_minutes.get(event.local_date, 0.0) + float(duration)
+            )
+        energy = details.get("energy_kcal")
+        if isinstance(energy, (int, float)) and not isinstance(energy, bool):
+            workout_energy += float(energy)
+            workout_energy_count += 1
+        workouts_by_day.setdefault(event.local_date, []).append(
+            {
+                "title": event.title or "运动",
+                "start_time": event.occurred_at.astimezone(tz).strftime("%H:%M"),
+                "duration_minutes": (
+                    _minutes(duration)
+                    if isinstance(duration, (int, float))
+                    and not isinstance(duration, bool)
+                    else None
+                ),
+                "energy_kcal": (
+                    _minutes(energy)
+                    if isinstance(energy, (int, float))
+                    and not isinstance(energy, bool)
+                    else None
+                ),
+            }
+        )
+
+    step_active_dates = {day for day, value in steps.items() if value > 0}
+    total_steps = sum(steps.values())
+    total_workout_minutes = sum(workout_minutes.values())
+    workout_minutes_items = [
+        {
+            "date": day.isoformat(),
+            "value": _minutes(workout_minutes.get(day, 0.0)),
+            "active": workout_counts.get(day, 0) > 0,
+            "workout_count": workout_counts.get(day, 0),
+            "workouts": workouts_by_day.get(day, []),
+        }
+        for day in day_range
+    ]
+    return {
+        "key": APPLE_HEALTH_SOURCE,
+        "label": "Apple Health",
+        "badge": "AH",
+        "heatmap": {
+            "metric": "apple_health.workout_minutes_daily",
+            "label": "运动时长",
+            "unit": "分钟",
+            "active_days": len(workout_days),
+            "total": _minutes(total_workout_minutes),
+            "average": (
+                _minutes(total_workout_minutes / len(workout_days))
+                if workout_days
+                else 0
+            ),
+            "days": workout_minutes_items,
+        },
+        "steps": {
+            "unit": "步",
+            "active_days": len(step_active_dates),
+            "total": _number(total_steps),
+            "average": (
+                _minutes(total_steps / len(step_active_dates))
+                if step_active_dates
+                else 0
+            ),
+        },
+        "workouts": {
+            "count": workout_count,
+            "days": len(workout_days),
+            "minutes": _minutes(total_workout_minutes),
+            "energy_kcal": _minutes(workout_energy),
+            "average_energy_kcal": _minutes(
+                workout_energy / workout_energy_count
+                if workout_energy_count
+                else 0.0
+            ),
+        },
+    }
+
+
+def _optional_numeric(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip().replace(",", "")
+    if text in ("", "-"):
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _creation_payload(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    day_range = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    videos_by_day: dict[date, list[dict[str, Any]]] = {
+        day: [] for day in day_range
+    }
+    events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == DOUYIN_SOURCE,
+            ActivityEvent.kind == "douyin.video_published",
+            ActivityEvent.local_date >= start_date,
+            ActivityEvent.local_date <= end_date,
+        )
+        .order_by(ActivityEvent.occurred_at, ActivityEvent.id)
+    ).all()
+    active_days: set[date] = set()
+    views_by_day: dict[date, float] = {day: 0.0 for day in day_range}
+    total_views = 0.0
+    follower_gain = 0.0
+    for event in events:
+        details = event.details if isinstance(event.details, dict) else {}
+        metrics = (
+            details.get("metrics")
+            if isinstance(details.get("metrics"), dict)
+            else {}
+        )
+        views = _optional_numeric(metrics.get("views"))
+        gained_followers = _optional_numeric(metrics.get("follower_gain"))
+        active_days.add(event.local_date)
+        if views:
+            views_by_day[event.local_date] += views
+            total_views += views
+        if gained_followers:
+            follower_gain += gained_followers
+        videos_by_day.setdefault(event.local_date, []).append(
+            {
+                "title": event.title or "抖音视频",
+                "time": event.occurred_at.astimezone(tz).strftime("%H:%M"),
+                "status": details.get("status") or "",
+                "views": _number(views) if views is not None else None,
+            }
+        )
+    if not events:
+        return {"sources": []}
+    return {
+        "sources": [
+            {
+                "key": DOUYIN_SOURCE,
+                "label": "抖音",
+                "badge": "DY",
+                "unit": "次",
+                "total": len(events),
+                "active_days": len(active_days),
+                "total_views": _number(total_views),
+                "follower_gain": _number(follower_gain),
+                "days": [
+                    {
+                        "date": day.isoformat(),
+                        "value": _number(views_by_day.get(day, 0.0)),
+                        "active": day in active_days,
+                        "upload_count": len(videos_by_day.get(day, [])),
+                        "videos": videos_by_day.get(day, []),
+                    }
+                    for day in day_range
+                ],
+            }
+        ]
+    }
+
+
+def _xiaohongshu_payload(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    day_range = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    notes_by_day: dict[date, list[dict[str, Any]]] = {
+        day: [] for day in day_range
+    }
+    events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == XIAOHONGSHU_SOURCE,
+            ActivityEvent.kind == "xiaohongshu.note_published",
+            ActivityEvent.local_date >= start_date,
+            ActivityEvent.local_date <= end_date,
+        )
+        .order_by(ActivityEvent.occurred_at, ActivityEvent.id)
+    ).all()
+    active_days: set[date] = set()
+    views_by_day: dict[date, float] = {day: 0.0 for day in day_range}
+    totals = {
+        "views": 0.0,
+        "impressions": 0.0,
+        "likes": 0.0,
+        "favorites": 0.0,
+        "comments": 0.0,
+        "shares": 0.0,
+        "follower_gain": 0.0,
+    }
+    for event in events:
+        details = event.details if isinstance(event.details, dict) else {}
+        metrics = (
+            details.get("metrics")
+            if isinstance(details.get("metrics"), dict)
+            else {}
+        )
+        active_days.add(event.local_date)
+        values: dict[str, float] = {}
+        for key in totals:
+            value = _optional_numeric(metrics.get(key))
+            if value:
+                totals[key] += value
+                values[key] = value
+        views = values.get("views", 0.0)
+        if views:
+            views_by_day[event.local_date] += views
+        notes_by_day.setdefault(event.local_date, []).append(
+            {
+                "title": event.title or "小红书笔记",
+                "time": event.occurred_at.astimezone(tz).strftime("%H:%M"),
+                "status": details.get("status") or "",
+                "views": _number(views) if "views" in values else None,
+                "likes": _number(values["likes"]) if "likes" in values else None,
+            }
+        )
+    if not events:
+        return {"sources": []}
+    return {
+        "sources": [
+            {
+                "key": XIAOHONGSHU_SOURCE,
+                "label": "小红书",
+                "badge": "XHS",
+                "unit": "次",
+                "total": len(events),
+                "active_days": len(active_days),
+                "total_views": _number(totals["views"]),
+                "total_impressions": _number(totals["impressions"]),
+                "total_likes": _number(totals["likes"]),
+                "total_favorites": _number(totals["favorites"]),
+                "total_comments": _number(totals["comments"]),
+                "total_shares": _number(totals["shares"]),
+                "follower_gain": _number(totals["follower_gain"]),
+                "days": [
+                    {
+                        "date": day.isoformat(),
+                        "value": _number(views_by_day.get(day, 0.0)),
+                        "active": day in active_days,
+                        "upload_count": len(notes_by_day.get(day, [])),
+                        "notes": notes_by_day.get(day, []),
+                    }
+                    for day in day_range
+                ],
+            }
+        ]
+    }
+
+
+def _dsh_tokens_payload(
+    session: Session,
+    *,
+    generated_at: datetime,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    today = generated_at.astimezone(tz).date()
+    week_start = today - timedelta(days=today.weekday())
+    week_end = week_start + timedelta(days=6)
+    points = session.scalars(
+        select(MetricPoint)
+        .join(SourceAccount, SourceAccount.id == MetricPoint.account_id)
+        .where(
+            SourceAccount.source == DSH_SOURCE,
+            MetricPoint.metric == "dsh.tokens_daily",
+            MetricPoint.local_date >= week_start,
+            MetricPoint.local_date <= week_end,
+        )
+    ).all()
+    by_day = {point.local_date: point for point in points}
+    days: list[dict[str, Any]] = []
+    total = 0.0
+    has_data = False
+    for offset in range(7):
+        day = week_start + timedelta(days=offset)
+        if day > today:
+            days.append(
+                {
+                    "date": day.isoformat(),
+                    "value": None,
+                    "active": False,
+                    "uncached_input_tokens": None,
+                    "output_tokens": None,
+                    "cache_read_tokens": None,
+                    "cache_write_tokens": None,
+                }
+            )
+            continue
+        point = by_day.get(day)
+        if point is None:
+            value = 0.0
+            breakdown: dict[str, Any] = {
+                "uncached_input_tokens": 0,
+                "output_tokens": 0,
+                "cache_read_tokens": 0,
+                "cache_write_tokens": 0,
+            }
+        else:
+            has_data = True
+            value = float(point.value)
+            total += value
+            details = point.details if isinstance(point.details, dict) else {}
+            breakdown = {
+                "uncached_input_tokens": _number(
+                    details.get("uncached_input_tokens") or 0
+                ),
+                "output_tokens": _number(
+                    details.get("output_tokens") or 0
+                ),
+                "cache_read_tokens": _number(
+                    details.get("cache_read_tokens") or 0
+                ),
+                "cache_write_tokens": _number(
+                    details.get("cache_write_tokens") or 0
+                ),
+            }
+        days.append(
+            {
+                "date": day.isoformat(),
+                "value": _number(value),
+                "active": value > 0,
+                **breakdown,
+            }
+        )
+    return {
+        "week_start": week_start.isoformat(),
+        "week_end": week_end.isoformat(),
+        "total": _number(total),
+        "unit": "tokens",
+        "has_data": has_data,
+        "days": days,
+    }
+
+
+def _source_payload(
+    session: Session,
+    *,
+    config: _SourceConfig,
+    year: int,
+) -> dict[str, Any]:
+    days, total_minutes, active_dates = _daily_values(
+        session,
+        config=config,
+        year=year,
+    )
+    streak = _latest_metric(
+        session,
+        source=config.key,
+        metric=config.streak_metric,
+    )
+    streak_details = (
+        streak.details
+        if streak is not None and isinstance(streak.details, dict)
+        else {}
+    )
+    active_days = len(active_dates)
+    problems_by_date = (
+        _problems_by_date(session, year=year)
+        if config.include_problems
+        else {}
+    )
+
+    day_items: list[dict[str, Any]] = []
+    for day, value in sorted(days.items()):
+        item: dict[str, Any] = {
+            "date": day.isoformat(),
+            "value": _minutes(value) if config.daily_mode == "session_minutes" else _number(value),
+            "active": day in active_dates,
+        }
+        if config.include_problems:
+            item["problems"] = problems_by_date.get(day, [])
+        day_items.append(item)
+
+    lifetime = _lifetime_stats(session, config)
+    if config.daily_mode == "session_minutes" and not lifetime:
+        lifetime = [
+            {
+                "label": "累计学习",
+                "value": _lifetime_learning_minutes(session),
+                "unit": "分钟",
+            }
+        ]
+
+    payload: dict[str, Any] = {
+        "key": config.key,
+        "label": config.label,
+        "badge": config.badge,
+        "unit": config.unit,
+        "current_streak": (
+            _number(streak.value) if streak is not None else None
+        ),
+        "current_streak_start_date": streak_details.get("streak_start_date"),
+        "current_streak_end_date": streak_details.get("streak_end_date"),
+        "year_active_days": active_days,
+        "year_total": (
+            total_minutes
+            if total_minutes is not None
+            else _number(sum(days.values()))
+        ),
+        "lifetime": lifetime,
+        "days": day_items,
+    }
+    if config.include_difficulty:
+        payload["difficulty"] = _difficulty_breakdown(session)
+    return payload
+
+
+def build_obsidian_dashboard(
+    session: Session,
+    *,
+    year: int,
+    generated_at: datetime,
+) -> dict[str, Any]:
+    if not 2000 <= year <= 2100:
+        raise ValueError("year must be between 2000 and 2100")
+    if generated_at.tzinfo is None:
+        raise ValueError("generated_at must be timezone-aware")
+
+    creation = _creation_payload(
+        session,
+        year=year,
+        tz=generated_at.tzinfo,
+    )
+    creation["sources"].extend(
+        _xiaohongshu_payload(
+            session,
+            year=year,
+            tz=generated_at.tzinfo,
+        ).get("sources", [])
+    )
+    return {
+        "version": 11,
+        "generated_at": generated_at.isoformat(timespec="seconds"),
+        "year": year,
+        "sources": [
+            _source_payload(session, config=config, year=year)
+            for config in _SOURCES
+        ],
+        "health": _health_payload(
+            session,
+            year=year,
+            tz=generated_at.tzinfo,
+        ),
+        "creation": creation,
+        "dsh_tokens": _dsh_tokens_payload(
+            session,
+            generated_at=generated_at,
+            tz=generated_at.tzinfo,
+        ),
+        "alerts": _auth_alerts(session),
+    }
+
+
+def export_obsidian_dashboard(
+    session: Session,
+    *,
+    path: str | Path,
+    year: int,
+    generated_at: datetime,
+) -> dict[str, Any]:
+    dashboard = build_obsidian_dashboard(
+        session,
+        year=year,
+        generated_at=generated_at,
+    )
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(f".{target.name}.tmp")
+    try:
+        temp.write_text(
+            json.dumps(dashboard, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temp, target)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+    return {
+        "path": str(target),
+        "year": year,
+        "generated_at": dashboard["generated_at"],
+        "sources": [
+            {
+                "key": source["key"],
+                "active_days": source["year_active_days"],
+                "current_streak": source["current_streak"],
+            }
+            for source in dashboard["sources"]
+        ],
+        "health": {
+            "workout_days": dashboard["health"]["workouts"]["days"],
+            "workout_minutes": dashboard["health"]["workouts"]["minutes"],
+            "workouts": dashboard["health"]["workouts"]["count"],
+            "step_active_days": dashboard["health"]["steps"]["active_days"],
+            "steps": dashboard["health"]["steps"]["total"],
+        },
+    }

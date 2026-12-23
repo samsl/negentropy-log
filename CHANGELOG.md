@@ -188,3 +188,9 @@
 - README 重写为公开仓库说明：项目动机、支持的数据源、配置、接入步骤、自动同步、隐私和限制。
 - 补齐 `.gitignore` 与不包含个人信息的 LaunchAgent 示例；测试 fixture 和本地路径已脱敏。
 - 当前测试 **56 项通过**。
+
+### 英文 README
+
+- `README.md` 改为英文默认首页，完整中文版迁到 `README.zh-CN.md`，两个文件顶部互相切换。
+- `.env.example` 注释改为英文，方便英文用户完成配置。
+- 仓库文档规则允许 `README.zh-CN.md` 作为本地化 README；其余设计文档仍在私人 Vault。

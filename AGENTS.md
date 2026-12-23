@@ -5,7 +5,7 @@
 
 ## 文档规则
 
-- 仓库内**只保留**这四个 Markdown 文件：`README.md`、`CHANGELOG.md`、`LICENSE`（如有）、`AGENTS.md`。
+- 仓库内**只保留**以下 Markdown 文件：`README.md`、`README.zh-CN.md`（本地化 README）、`CHANGELOG.md`、`LICENSE`（如有）、`AGENTS.md`。
 - 其余 Markdown（设计文档、调研笔记、会议记录、验收记录）**一律写入 Vault**，不在仓库中新建 `.md`。
 - 更新项目文档时直接写 Vault 的 `项目/negentropy-log/`，并同步更新 Vault 的 `wiki/index.md`、`wiki/log.md`。
 - 行为、结构或配置变化时，同步更新 [[项目/negentropy-log/negentropy-log-代码库状态|代码库状态]]，并在本仓库 `CHANGELOG.md` 记一笔。
@@ -78,7 +78,7 @@ uv run alembic check
 ```
 
 - `.env` 设置 `LEETCODE_CN_USERNAME`；要题目 / 难度明细时加 `LEETCODE_CN_SESSION`、`LEETCODE_CN_CSRF_TOKEN`；Duolingo 设置 `DUOLINGO_USERNAME`，要年度历史统计时再加 `DUOLINGO_JWT`；设置 `OBSIDIAN_DASHBOARD_PATH` 后同步成功会自动导出首页看板 JSON。Apple Health 历史导入路径作为 CLI 参数传入；MyActivityLog / 其他推送使用 `APPLE_HEALTH_INGEST_TOKEN`（为空则接口关闭）。模板是 `.env.example`，凭证和真实健康导出不要提交。
-- 当前仓库不是 git 仓库，尚未添加 `LICENSE`；如要初始化 / 添加许可证由项目所有者决定。
+- 当前仓库已初始化 Git 并完成首次提交；尚未添加 `LICENSE`，是否开源授权由项目所有者决定。
 
 ## 当前阶段
 

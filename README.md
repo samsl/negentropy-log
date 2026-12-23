@@ -10,6 +10,8 @@
 
 The project is not about finding one perfect, one-off optimal decision. It is about a longer-term problem: **making consistent tracking cheap enough that small daily actions can compound.**
 
+![Negentropy Log dashboard](assets/dashboard.png)
+
 ## Supported data sources
 
 | Source | Data | Connection | Auto sync |
@@ -20,8 +22,6 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | **Douyin** | Publish time, title, content type, review status, views, likes, follower gain, and other metrics | Official export from Creator Center: `content/manage` → `Export data` → `作品列表导出.xlsx` | Optional: daily export by a local Chrome script |
 | **Xiaohongshu** | Publish time, title, content type, views, impressions, likes, favorites, shares, follower gain, and other metrics | Official export from Creator Center: `Data dashboard → Content analysis → Export data` → `笔记列表明细表.xlsx` | Optional: daily export by a local Chrome script |
 | **DSH (DeepSeek Harness)** | Daily token usage from local session logs (uncached input, output, cache read, cache write) | Reads session logs under `~/.dsh/sessions` | Hourly, inside the API process when session logs exist |
-
-The Obsidian dashboard also reads the Klomimory plugin's `activityLog` to show card-review counts. That data does not go through the backend and is not part of the dashboard JSON.
 
 ## What it does
 

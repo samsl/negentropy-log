@@ -194,3 +194,8 @@
 - `README.md` 改为英文默认首页，完整中文版迁到 `README.zh-CN.md`，两个文件顶部互相切换。
 - `.env.example` 注释改为英文，方便英文用户完成配置。
 - 仓库文档规则允许 `README.zh-CN.md` 作为本地化 README；其余设计文档仍在私人 Vault。
+
+### 看板截图与 README 展示范围
+
+- README 中英文版本加入 `assets/dashboard.png` 看板截图。
+- README 暂不展示 Klomimory 定制插件相关说明；截图也使用不包含 Klomimory 的版本。

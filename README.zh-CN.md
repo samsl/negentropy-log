@@ -17,7 +17,7 @@
 | --- | --- | --- | --- | --- | --- |
 | **LeetCode CN（力扣）** | 公开资料、通过题目数、提交数、每日提交日历、streak；可选登录态题目与提交明细 | 可选 `sync leetcode --all-years` 回填完整提交历史；登录态补充题目与提交明细 | 公开接口拉取 | API 进程每日 01:00 | `LEETCODE_CN_USERNAME`；可选 session + CSRF |
 | **Duolingo** | 公开资料、累计 XP、streak、课程；可选 JWT 历史每日 XP / 学习时长 | 配置 `DUOLINGO_JWT` 后拉取完整 `xp_summaries` 历史；不配置只有当前快照 | 公开接口拉取；有 JWT 时带历史 | API 进程每日 23:30 | `DUOLINGO_USERNAME`；可选 JWT |
-| **Apple Health** | 每日步数、workout、运动时长、热量 | 历史步数和 workout 需要导入 `export.zip` | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
+| **Apple Health** | 每日步数、workout、运动时长、热量 | 运动无需冷启动：MyActivityLog 可上传已有 HealthKit workout（单条、日期范围或全部）。`export.zip` 是可选项，只用于历史每日步数 / 原始归档 | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
 | **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage | 无；直接读取已有本地日志 | 本机 session 日志 | API 进程每小时第 7 分钟 | 本机 `~/.dsh/sessions`，无账号配置 |
 | **PSN（PlayStation Network）** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | 无；直接拉取账号累计数据 | PSN 非公开接口拉取 | API 进程每日 23:55 | `PSN_NPSSO`；本机 refresh-token 缓存 |
 | **豆瓣** | 看过的电影和电视剧季；评分、标签、标记时间、海报；电视剧季按全季集数计入 | 必须冷启动导入「看过」列表 | 设计上不再采集 | 不参与定时同步 | `DOUBAN_USER_ID`；可选 `DOUBAN_COOKIE` |
@@ -25,7 +25,7 @@
 | **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 历史 xlsx 导入 | 创作者中心导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:30 | Chrome 登录 + Apple Events JavaScript |
 | **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 历史 xlsx 导入 | 创作服务平台导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:45 | Chrome 登录 + Apple Events JavaScript |
 
-「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：豆瓣是影音冷启动底稿，Apple Health 的历史步数和 workout 需要 `export.zip`，Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
+「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：豆瓣是影音冷启动底稿，Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于历史每日步数。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
 
 **Trakt 尚未实现。** 影音预期路径是：豆瓣作为一次性冷启动底稿、Infuse 提供本机后续尾部记录、未来 Trakt 负责持续观看事件，并沿同一条合并路径进入。豆瓣和 Infuse 按观看日期合并，以豆瓣最后观看日期为边界，避免重复计数。
 
@@ -92,7 +92,8 @@ uv run python -m app.cli sync dsh
 # 可选：豆瓣电影 / 剧集
 # uv run python -m app.cli sync douban
 
-# Apple Health / 抖音 / 小红书：拿到导出文件后导入
+# Apple Health / 抖音 / 小红书：可选的文件导入
+# Apple Health workout 也可以直接用 MyActivityLog 推送 / 回填。
 # uv run python -m app.cli import apple_health /path/to/export.zip
 # uv run python -m app.cli import douyin /path/to/作品列表导出.xlsx
 # uv run python -m app.cli import xiaohongshu /path/to/笔记列表明细表.xlsx

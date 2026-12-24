@@ -272,3 +272,9 @@
 - 明确 LeetCode / Duolingo / Apple Health / Douban / Infuse / 抖音 / 小红书的冷启动与持续路径；Trakt 标注为未实现。
 - 增加可选 Infuse LaunchAgent 示例（每日 23:50）；补充 API 调度器与 launchd 的分工说明。
 - 清理不再使用的旧版影音导出函数，以及豆瓣旧电视剧详情接口代码；保留当前合并影音和条目片长逻辑。
+
+### Apple Health 文档纠正
+
+- 明确 workout 不需要冷启动：MyActivityLog 可以读取并上传已有 HealthKit workout（单条、日期范围或全部），接口接受批量。
+- `export.zip` 标记为可选，仅用于历史每日步数 / 原始导出归档；首页不显示步数时可以不导入。
+- 当前数据库中的历史数据仍保留：workout 来自 `export.zip` 与 MyActivityLog 两侧，步数仅有 `export.zip` 导入路径。

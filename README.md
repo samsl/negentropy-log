@@ -18,7 +18,7 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | --- | --- | --- | --- | --- | --- |
 | **LeetCode CN** | Public profile, solved count, submission counts, daily submission calendar, streak; optional login-based problem and submission details | Optional full-history backfill with `sync leetcode --all-years`; login adds problem / submission details | Public API pull | In-process daily at 01:00 | `LEETCODE_CN_USERNAME`; optional session + CSRF |
 | **Duolingo** | Public profile, total XP, streak, courses; optional JWT-based historical daily XP and learning time | `DUOLINGO_JWT` fetches full `xp_summaries` history; without it only the current snapshot is available | Public API pull; JWT history when configured | In-process daily at 23:30 | `DUOLINGO_USERNAME`; optional JWT |
-| **Apple Health** | Daily steps, workouts, workout duration, and energy | Required for historical steps and workouts: import `export.zip` | MyActivityLog or generic workout push to the local API | Push-driven; no fixed schedule | `APPLE_HEALTH_INGEST_TOKEN`; app / client setup |
+| **Apple Health** | Daily steps, workouts, workout duration, and energy | Not required for workouts: MyActivityLog can upload existing HealthKit workouts (single, date range, or all). `export.zip` is optional and only needed for historical daily steps / a raw archive | MyActivityLog or generic workout push to the local API | Push-driven; no fixed schedule | `APPLE_HEALTH_INGEST_TOKEN`; app / client setup |
 | **DSH (DeepSeek Harness)** | Daily token usage from local session logs | None; existing local session logs are read directly | Local session logs | In-process hourly at minute 7 | Local `~/.dsh/sessions`; no account configuration |
 | **PSN (PlayStation Network)** | Trophy level / counts, total playtime, recent games, per-game playtime | None needed; account totals are fetched | Private PSN API pull | In-process daily at 23:55 | `PSN_NPSSO`; local refresh-token cache |
 | **Douban** | Watched movies and TV seasons with rating, tags, watched time, poster; a watched TV season counts all episodes | Required cold-start import of the watched list | None by design | Not scheduled | `DOUBAN_USER_ID`; optional `DOUBAN_COOKIE` |
@@ -26,7 +26,7 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | **Douyin** | Publish time, title, content type, review status, views, likes, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:30 when installed | Chrome login + Apple Events JavaScript |
 | **Xiaohongshu** | Publish time, title, content type, views, impressions, likes, favorites, shares, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:45 when installed | Chrome login + Apple Events JavaScript |
 
-"Cold start" means data that cannot be rebuilt from a live endpoint and needs an initial import. Not every source needs one: Douban is the media seed, Apple Health needs `export.zip` for history, Infuse supplies local watch history, and LeetCode / Duolingo histories are optional backfills. LeetCode and Duolingo still need their normal credentials for ongoing collection.
+"Cold start" means data that cannot be rebuilt from a live endpoint and needs an initial import. Not every source needs one: Douban is the media seed, Infuse supplies local watch history, and LeetCode / Duolingo histories are optional backfills. Apple Health workouts do not need a cold start if MyActivityLog is used; `export.zip` is optional for historical daily steps. LeetCode and Duolingo still need their normal credentials for ongoing collection.
 
 **Trakt is not implemented yet.** The intended media path is Douban as a one-time cold-start seed, Infuse for the local tail, and a future Trakt connector for ongoing watch events using the same merge path. Douban and Infuse history are merged by date, with Douban's latest watched date as the boundary, so the two sources do not double count.
 
@@ -93,7 +93,8 @@ uv run python -m app.cli sync dsh
 # Optional: Douban watched movies / TV
 # uv run python -m app.cli sync douban
 
-# Apple Health / Douyin / Xiaohongshu: import export files
+# Apple Health / Douyin / Xiaohongshu: optional file imports
+# Apple Health workouts can also be pushed/backfilled directly with MyActivityLog.
 # uv run python -m app.cli import apple_health /path/to/export.zip
 # uv run python -m app.cli import douyin /path/to/作品列表导出.xlsx
 # uv run python -m app.cli import xiaohongshu /path/to/笔记列表明细表.xlsx
@@ -169,7 +170,7 @@ Export `export.zip` from the Health app on iPhone, then import it:
 uv run python -m app.cli import apple_health /path/to/export.zip
 ```
 
-Historical exports are streamed, parsed, and archived under `data/apple_health/imports/`. For new workouts, the free MyActivityLog app can push to the local API: set `APPLE_HEALTH_INGEST_TOKEN`, enter the Mac address and token in the app, and use `POST /api/v1/workouts`. Historical steps still require an `export.zip` import.
+MyActivityLog reads existing workouts from Apple Health and can upload a single workout, a date range, or all workouts. The local endpoint accepts both one workout and a batch, so workout history does not need a cold start: set `APPLE_HEALTH_INGEST_TOKEN`, enter the Mac address and token in the app, and use `POST /api/v1/workouts`. Historical daily steps still require `export.zip`, which is optional and can be skipped if you do not need step history. `export.zip` imports are streamed, parsed, and archived under `data/apple_health/imports/`.
 
 ### Douyin
 

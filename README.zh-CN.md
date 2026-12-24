@@ -20,25 +20,24 @@
 | **Apple Health** | workout、运动时长、热量 | 无需冷启动：MyActivityLog 可上传已有 HealthKit workout（单条、日期范围或全部）。`export.zip` 是可选项，只用于历史 workout 导入 / 原始归档 | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
 | **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage | 无；直接读取已有本地日志 | 本机 session 日志 | API 进程每小时第 7 分钟 | 本机 `~/.dsh/sessions`，无账号配置 |
 | **PSN（PlayStation Network）** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | 无；直接拉取账号累计数据 | PSN 非公开接口拉取 | API 进程每日 23:55 | `PSN_NPSSO`；本机 refresh-token 缓存 |
-| **Trakt** | 已看电影 / 剧集，含剧集 / 季 / 集字段和海报 URL | 无；直接拉取 Trakt 账号历史 | OAuth API 拉取 | 有 token 缓存时 API 进程每日 23:45 | `TRAKT_CLIENT_ID`；一次 `auth trakt` |
-| **Infuse（macOS 历史，backup）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 可选的本地 backup 导入 | 可重复导入本机数据库 | 手动；可选 LaunchAgent 23:50 | 本机 Infuse 数据库路径 |
+| **Infuse** | 已看电影 / 剧集，含剧集 / 季 / 集字段和海报 URL。看板把媒体数据源显示为 **Infuse**；实际持续跟踪由 **Trakt** 负责，macOS Infuse 数据库作为本地 backup。 | 如果 Trakt 已有历史则无需冷启动；如果之前没有历史，可以一次性导入豆瓣「看过」作为底稿。 | Trakt OAuth API；可选本机 Infuse DB backup | Trakt 每日 23:45；可选 Infuse LaunchAgent 23:50 | `TRAKT_CLIENT_ID` + `auth trakt`；一次性 seed 用 `DOUBAN_USER_ID`；可选本机 Infuse 数据库 |
 | **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 历史 xlsx 导入 | 创作者中心导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:30 | Chrome 登录 + Apple Events JavaScript |
 | **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 历史 xlsx 导入 | 创作服务平台导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:45 | Chrome 登录 + Apple Events JavaScript |
 
-「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
+「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。媒体方面 Trakt 本身有历史；如果用户从未用过 Trakt / Infuse，可以一次性导入豆瓣「看过」作为底稿。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
 
-**豆瓣不是日常影音数据源。** 它只是一次性的历史导入底稿，用来补齐更早的电影 / 剧集记录；因此不列在上表中，也不参与定时同步。影音架构是 Trakt 作为主数据源、macOS Infuse 数据库作为 backup、豆瓣只做冷启动。
+**豆瓣不是日常影音数据源。** 它只是给之前没有 Trakt / Infuse 历史的人准备的一次性 seed；因此不列在上表中，也不参与定时同步。在看板的 **Infuse** 标签下，Trakt 是主要跟踪源、macOS Infuse 数据库是本地 backup、豆瓣只是冷启动底稿。
 
-Trakt 现在是主要影音数据源；Infuse 在 Trakt 没有覆盖的日期作为本地 backup 填充；豆瓣仍只作为一次性冷启动底稿。豆瓣和 Trakt 按日期合并，以豆瓣最后观看日期为 seed 边界；Trakt 已有事件的日期优先于 Infuse。
+在 **Infuse** 标签下，Trakt 是主要跟踪源；Infuse 在 Trakt 没有覆盖的日期作为本地 backup；豆瓣是可选的、一次性冷启动底稿。豆瓣和后续来源按日期合并，以豆瓣最后观看日期为 seed 边界；Trakt 已有事件的日期优先于 Infuse。
 
 ## 接入方式
 
-- **拉取接口**：LeetCode、Duolingo、DSH、PSN、Trakt。
-- **本机数据库导入**：Infuse。
+- **拉取接口**：LeetCode、Duolingo、DSH、PSN；媒体由 Trakt 拉取并显示为 Infuse。
+- **本机数据库 backup**：Infuse（可选，仍归在同一个 Infuse 媒体标签下）。
 - **文件导入**：可选的 Apple Health `export.zip` 历史 workout 导入、抖音 / 小红书 xlsx，以及独立的豆瓣冷启动底稿。
 - **HTTP 推送**：Apple Health workout 通过 MyActivityLog 或通用 ingest 接口进入。
 - **浏览器自动化**：macOS Chrome 脚本导出抖音 / 小红书 xlsx。
-- **影音合并**：Trakt 主、Infuse backup、豆瓣冷启动。
+- **Infuse 媒体**：Trakt 主跟踪、Infuse 本地 backup、可选豆瓣一次性 seed。
 
 所有路径最终都汇聚到 `connector / importer → raw_record → normalizer → metric_point / activity_event`。冷启动只是数据进入时机不同，不是第二条入库路径。
 
@@ -217,31 +216,34 @@ uv run python -m app.cli sync dsh
 
 脚本按 `assistant/message` 的 usage 汇总每日 Token，包含未缓存输入、输出、缓存读取和缓存写入。指标为 `dsh.tokens_daily`。
 
-### Trakt
+### Infuse
 
-创建 Trakt API 应用，在 `.env` 中设置 `TRAKT_CLIENT_ID`，然后授权一次：
+看板把媒体数据源显示为 **Infuse**。底层持续跟踪由 **Trakt** 负责；macOS Infuse 数据库作为本地 backup。如果之前从未用过 Trakt / Infuse，可以用豆瓣「看过」一次性导入更早的历史；这只是冷启动，不是日常数据源。
+
+连接 Trakt 并授权一次：
 
 ```bash
 uv run python -m app.cli auth trakt
-```
-
-命令会输出验证 URL 和短代码。Token 写入 `data/trakt/token.json`，权限 `600`；access token 过期后会自动刷新。`TRAKT_CLIENT_SECRET` 对 device-code / PKCE 流程是可选的。
-
-```bash
 uv run python -m app.cli sync trakt
 ```
 
-Trakt 历史是主要影音数据源，提供电影、剧集（show / season / episode）和海报 URL。豆瓣旧历史只作为冷启动底稿；Infuse 在 Trakt 没有事件的日期作为本地 backup。
+`auth trakt` 会输出验证 URL 和短代码；Token 写入 `data/trakt/token.json`，权限 `600`，过期后自动刷新。`TRAKT_CLIENT_SECRET` 对 device-code / PKCE 流程可选。
 
-### Infuse 本机历史
+如果豆瓣里有更早的历史，导入一次（先设置 `DOUBAN_USER_ID`）：
 
-Infuse 是本地 backup：导入已看电影 / 剧集和元数据中保留的已删除记录：
+```bash
+uv run python -m app.cli sync douban
+```
+
+可选的本地 Infuse backup：
 
 ```bash
 uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 ```
 
-导入器会复制数据库避开 Infuse 运行中的锁，把快照存到 `data/infuse/imports/`，写入 `infuse.watched` 事件。可选的 LaunchAgent `com.negentropy-log.infuse` 会在每天 23:50 执行同样导入。
+Infuse 数据库位于 `~/Library/Containers/com.firecore.infuse/Data/Library/Preferences/InternalPrefs/com.firecore.media.meta.db`。导入器会复制数据库避开 Infuse 运行中的锁，把快照存到 `data/infuse/imports/`，写入 `infuse.watched` 事件。可选的 LaunchAgent `com.negentropy-log.infuse` 会在每天 23:50 执行同样导入。
+
+合并规则：豆瓣是一次性 seed，Trakt 是 seed 边界之后的主数据，Infuse 在 Trakt 没有覆盖的日期作为 backup。
 
 ### Obsidian 看板
 

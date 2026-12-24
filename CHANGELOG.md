@@ -298,3 +298,9 @@
 - 合并影音改为 Trakt 主、Infuse backup、豆瓣冷启动：豆瓣作为 seed 底稿，Trakt 覆盖 seed 之后的日期，Infuse 在 Trakt 没有覆盖的日期补位。
 - Trakt 海报通过本机 `/api/v1/media/poster` 代理；调度器在 token 存在时每日 23:45 同步。
 - README / AGENTS / 架构文档更新，当前测试 64 项通过。
+
+### README 媒体数据源合并为 Infuse
+
+- 数据源表将 Trakt 与 Infuse 合并为一个 **Infuse** 行：看板标签仍是 Infuse，底层持续跟踪由 Trakt 负责，Infuse macOS 数据库作为 backup。
+- 明确新用户路径：如果之前没有 Trakt / Infuse 历史，可一次性导入豆瓣「看过」作为冷启动 seed。
+- 接入章节合并为 `Infuse` 一节，保留 Trakt 授权、豆瓣 seed、Infuse backup 的操作步骤。

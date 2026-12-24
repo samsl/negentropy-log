@@ -21,6 +21,8 @@
 | **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 创作者中心 `content/manage` 导出的「作品列表导出.xlsx」 | 可选：本地 Chrome 脚本每日导出 |
 | **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 创作服务平台「数据看板 → 内容分析」导出的「笔记列表明细表.xlsx」 | 可选：本地 Chrome 脚本每日导出 |
 | **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage（未缓存输入、输出、缓存读取、缓存写入） | 读取 `~/.dsh/sessions` 下的 session 日志 | API 进程每小时同步（存在 session 日志时才启用） |
+| **Infuse（macOS 历史）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 读取本机 `com.firecore.media.meta.db` | 手动 / 可重复 CLI 导入 |
+| **PlayStation Network** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | NPSSO Cookie；首次换取本机 refresh-token 缓存 | 配置且开启调度器后每日 23:55 |
 
 ## 它能做什么
 
@@ -68,10 +70,15 @@ uv run python -m app.cli sync duolingo
 # 可选：DSH Token（本机没有 DSH session 日志时会报错）
 uv run python -m app.cli sync dsh
 
+# 可选：PlayStation 奖杯与游戏时长
+# uv run python -m app.cli sync psn
+
 # Apple Health / 抖音 / 小红书：拿到导出文件后导入
 # uv run python -m app.cli import apple_health /path/to/export.zip
 # uv run python -m app.cli import douyin /path/to/作品列表导出.xlsx
 # uv run python -m app.cli import xiaohongshu /path/to/笔记列表明细表.xlsx
+# Infuse 本机数据库历史记录
+# uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 
 uv run python -m app.cli export obsidian
 uv run uvicorn app.main:app --reload
@@ -95,6 +102,7 @@ uv run uvicorn app.main:app --reload
 | `DUOLINGO_USERNAME` | 空 | Duolingo 用户名 |
 | `DUOLINGO_JWT` | 空 | 可选 Duolingo JWT，用于历史每日 XP / 时长 |
 | `DUOLINGO_TIMEOUT` | `15` | Duolingo 接口超时（秒） |
+| `PSN_NPSSO` | 空 | PSN NPSSO Cookie；首次换取 `data/psn/` 下的本机 refresh-token 缓存 |
 | `OBSIDIAN_DASHBOARD_PATH` | 空 | 看板 JSON 输出路径；填写后同步成功就自动导出 |
 | `APPLE_HEALTH_INGEST_TOKEN` | 空 | Apple Health / workout 推送鉴权 Token；为空时相关接口关闭 |
 | `SCHEDULER_ENABLED` | `false` | 是否由 API 进程启动定时同步 |
@@ -182,7 +190,7 @@ uv run python -m app.cli sync dsh
 uv run python -m app.cli export obsidian
 ```
 
-当前 dashboard JSON 为 **v11**。`creation.sources[]` 同时包含抖音和小红书，两者在首页合并为一个 CREATION 卡片，用 tab 切换热力图；另外顶层还有 `health`、`dsh_tokens` 和 `alerts[]`。看板前端目前与个人 Obsidian Vault 绑定，不在本仓库中；本仓库负责生成稳定的 JSON。
+当前 dashboard JSON 为 **v13**。`creation.sources[]` 同时包含抖音和小红书，两者在首页合并为一个 CREATION 卡片，用 tab 切换热力图；另外顶层还有 `health`、`watching`、`gaming`、`dsh_tokens` 和 `alerts[]`。看板前端目前与个人 Obsidian Vault 绑定，不在本仓库中；本仓库负责生成稳定的 JSON。
 
 ## 自动同步
 

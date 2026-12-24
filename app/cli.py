@@ -17,7 +17,9 @@ from app.connectors import (
     DOUYIN_SOURCE,
     DSH_SOURCE,
     DUOLINGO_SOURCE,
+    INFUSE_SOURCE,
     LEETCODE_SOURCE,
+    PSN_SOURCE,
     XIAOHONGSHU_SOURCE,
     get_normalizer,
 )
@@ -27,6 +29,7 @@ from app.services.apple_health_import import import_apple_health
 from app.services.derived import get_postprocessor
 from app.services.douyin_import import import_douyin
 from app.services.duolingo_report import build_duolingo_year_summary
+from app.services.infuse_import import import_infuse_local
 from app.services.ingestion import replay_raw_records
 from app.services.obsidian_export import export_obsidian_dashboard
 from app.services.sync import (
@@ -112,6 +115,15 @@ def _cmd_import(args: argparse.Namespace) -> int:
             )
         elif args.source == XIAOHONGSHU_SOURCE:
             outcome = import_xiaohongshu(
+                session,
+                path=args.path,
+                archive_dir=args.archive_dir,
+                triggered_by="cli",
+                timezone_name=settings.timezone,
+                settings=settings,
+            )
+        elif args.source == INFUSE_SOURCE:
+            outcome = import_infuse_local(
                 session,
                 path=args.path,
                 archive_dir=args.archive_dir,
@@ -254,7 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_db = subparsers.add_parser("init-db", help="创建 / 迁移 SQLite 数据库")
     init_db.set_defaults(func=_cmd_init_db)
 
-    supported_sources = [LEETCODE_SOURCE, DUOLINGO_SOURCE, DSH_SOURCE]
+    supported_sources = [LEETCODE_SOURCE, DUOLINGO_SOURCE, DSH_SOURCE, PSN_SOURCE]
     sync = subparsers.add_parser("sync", help="同步一个数据源")
     sync.add_argument("source", choices=supported_sources, help="数据源")
     sync.add_argument("--username", help="覆盖该数据源的用户名配置")
@@ -274,6 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
             APPLE_HEALTH_SOURCE,
             DOUYIN_SOURCE,
             XIAOHONGSHU_SOURCE,
+            INFUSE_SOURCE,
         ],
     )
     replay.set_defaults(func=_cmd_replay)
@@ -281,12 +294,12 @@ def build_parser() -> argparse.ArgumentParser:
     import_parser = subparsers.add_parser("import", help="导入本地导出文件")
     import_parser.add_argument(
         "source",
-        choices=[APPLE_HEALTH_SOURCE, DOUYIN_SOURCE, XIAOHONGSHU_SOURCE],
-        help="数据源（Apple Health 导出文件 / 抖音作品列表 / 小红书笔记列表 xlsx）",
+        choices=[APPLE_HEALTH_SOURCE, DOUYIN_SOURCE, XIAOHONGSHU_SOURCE, INFUSE_SOURCE],
+        help="数据源（Apple Health 导出文件 / 抖音作品列表 / 小红书笔记列表 xlsx / Infuse 数据库）",
     )
     import_parser.add_argument(
         "path",
-        help="Apple Health export.zip / export.xml，抖音作品列表，或小红书笔记列表明细表.xlsx",
+        help="Apple Health export.zip / export.xml，抖音作品列表，小红书笔记列表明细表.xlsx，或 Infuse 的 com.firecore.media.meta.db",
     )
     import_parser.add_argument("--archive-dir", help="原始导出文件归档目录")
     import_parser.set_defaults(func=_cmd_import)

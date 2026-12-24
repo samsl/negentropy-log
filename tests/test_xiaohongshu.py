@@ -171,4 +171,4 @@ def test_import_xiaohongshu_is_idempotent_and_archives(
     dashboard = json.loads(
         (tmp_path / "dashboard.json").read_text(encoding="utf-8")
     )
-    assert dashboard["version"] == 11
+    assert dashboard["version"] == 13

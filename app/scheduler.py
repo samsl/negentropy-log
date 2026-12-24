@@ -7,7 +7,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from app.config import get_settings
-from app.connectors import DSH_SOURCE, DUOLINGO_SOURCE, LEETCODE_SOURCE
+from app.connectors import DSH_SOURCE, DUOLINGO_SOURCE, LEETCODE_SOURCE, PSN_SOURCE
 from app.db import SessionLocal
 from app.services.sync import SyncConfigError, sync_source
 
@@ -66,6 +66,23 @@ def create_scheduler() -> BackgroundScheduler | None:
             args=[DSH_SOURCE],
             id="dsh-token-usage-hourly",
             name="DSH token usage hourly sync",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+        jobs_added += 1
+
+    if settings.psn_npsso:
+        scheduler.add_job(
+            _run_scheduled_sync,
+            CronTrigger(
+                hour=23,
+                minute=55,
+                timezone=settings.tzinfo,
+            ),
+            args=[PSN_SOURCE],
+            id="psn-daily",
+            name="PlayStation daily sync",
             replace_existing=True,
             coalesce=True,
             max_instances=1,

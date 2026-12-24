@@ -15,10 +15,12 @@ from app.connectors import (
     DSH_SOURCE,
     DUOLINGO_SOURCE,
     LEETCODE_SOURCE,
+    PSN_SOURCE,
     Connector,
     DshUsageConnector,
     DuolingoConnector,
     LeetCodeCNConnector,
+    PSNConnector,
     get_normalizer,
 )
 from app.db import utcnow
@@ -364,6 +366,26 @@ def sync_source(
             connector=active_connector,
             external_id="local",
             display_name="DSH",
+            triggered_by=triggered_by,
+            timezone_name=settings.timezone,
+            all_years=False,
+            fetched_at=fetched_at,
+        )
+        _maybe_export_obsidian_dashboard(session, settings)
+        return outcome
+
+    if source == PSN_SOURCE:
+        if all_years:
+            raise SyncOptionError("all_years is only supported for leetcode")
+        npsso = (settings.psn_npsso or "").strip()
+        if not npsso:
+            raise SyncConfigError("PSN_NPSSO is not configured")
+        active_connector = connector or PSNConnector(npsso)
+        outcome = sync_connector(
+            session,
+            connector=active_connector,
+            external_id="local",
+            display_name="PlayStation",
             triggered_by=triggered_by,
             timezone_name=settings.timezone,
             all_years=False,

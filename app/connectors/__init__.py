@@ -34,12 +34,21 @@ from app.connectors.duolingo import (
     DuolingoConnector,
     normalize_duolingo,
 )
+from app.connectors.infuse import SITE as INFUSE_SITE
+from app.connectors.infuse import SOURCE as INFUSE_SOURCE
+from app.connectors.infuse import (
+    InfuseLocalConnector,
+    normalize_infuse,
+)
 from app.connectors.leetcode_cn import SITE as LEETCODE_SITE
 from app.connectors.leetcode_cn import SOURCE as LEETCODE_SOURCE
 from app.connectors.leetcode_cn import (
     LeetCodeCNConnector,
     normalize_leetcode_cn,
 )
+from app.connectors.psn import SITE as PSN_SITE
+from app.connectors.psn import SOURCE as PSN_SOURCE
+from app.connectors.psn import PSNConnector, normalize_psn
 from app.connectors.xiaohongshu import SITE as XIAOHONGSHU_SITE
 from app.connectors.xiaohongshu import SOURCE as XIAOHONGSHU_SOURCE
 from app.connectors.xiaohongshu import (
@@ -61,6 +70,10 @@ def get_normalizer(source: str, site: str = "") -> Normalizer:
         return normalize_xiaohongshu
     if source == DSH_SOURCE and site == DSH_SITE:
         return normalize_dsh
+    if source == INFUSE_SOURCE and site == INFUSE_SITE:
+        return normalize_infuse
+    if source == PSN_SOURCE:
+        return normalize_psn
     raise ValueError(f"No normalizer registered for source={source!r} site={site!r}")
 
 
@@ -73,8 +86,12 @@ __all__ = [
     "DSH_SOURCE",
     "DUOLINGO_SITE",
     "DUOLINGO_SOURCE",
+    "INFUSE_SITE",
+    "INFUSE_SOURCE",
     "LEETCODE_SITE",
     "LEETCODE_SOURCE",
+    "PSN_SITE",
+    "PSN_SOURCE",
     "XIAOHONGSHU_SITE",
     "XIAOHONGSHU_SOURCE",
     "AppleHealthConnector",
@@ -88,10 +105,12 @@ __all__ = [
     "DshUsageConnector",
     "DuolingoConnector",
     "EventDraft",
+    "InfuseLocalConnector",
     "LeetCodeCNConnector",
     "MetricDraft",
     "NormalizedDraft",
     "Normalizer",
+    "PSNConnector",
     "RawEnvelope",
     "XiaohongshuConnector",
     "get_normalizer",
@@ -99,6 +118,8 @@ __all__ = [
     "normalize_douyin",
     "normalize_dsh",
     "normalize_duolingo",
+    "normalize_infuse",
     "normalize_leetcode_cn",
+    "normalize_psn",
     "normalize_xiaohongshu",
 ]

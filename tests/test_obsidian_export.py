@@ -222,7 +222,7 @@ def test_build_dashboard_contains_both_sources(session_factory) -> None:
             generated_at=NOW,
         )
 
-    assert dashboard["version"] == 11
+    assert dashboard["version"] == 13
     assert dashboard["year"] == 2026
     assert dashboard["generated_at"] == "2026-12-21T11:30:00+08:00"
     assert len(dashboard["sources"]) == 2
@@ -511,6 +511,138 @@ def test_build_dashboard_xiaohongshu_days(session_factory) -> None:
     assert day["active"] is True
     assert day["notes"][0]["title"] == "第一篇笔记"
     assert day["notes"][1]["views"] == 200
+
+
+def test_build_dashboard_gaming_from_psn(session_factory) -> None:
+    with session_factory() as session:
+        _seed_metrics(session)
+        psn = get_or_create_account(
+            session,
+            source="psn",
+            site="",
+            external_id="local",
+        )
+        session.add_all(
+            [
+                MetricPoint(
+                    account_id=psn.id,
+                    metric="psn.trophies_total",
+                    local_date=date(2026, 1, 2),
+                    value=4.0,
+                    unit="trophies",
+                    details={
+                        "trophy_level": 12,
+                        "progress": 40,
+                        "tier": 2,
+                        "platinum": 1,
+                        "gold": 1,
+                        "silver": 1,
+                        "bronze": 1,
+                    },
+                ),
+                MetricPoint(
+                    account_id=psn.id,
+                    metric="psn.playtime_minutes",
+                    local_date=date(2026, 1, 2),
+                    value=180.0,
+                    unit="minutes",
+                    details={
+                        "titles": [
+                            {
+                                "name": "Test Game",
+                                "play_minutes": 120,
+                                "play_count": 2,
+                                "last_played": "2026-01-02T10:00:00+00:00",
+                                "platform": "ps5",
+                            },
+                            {
+                                "name": "Test Game",
+                                "play_minutes": 30,
+                                "play_count": 1,
+                                "last_played": "2026-01-01T10:00:00+00:00",
+                                "platform": "ps4",
+                            },
+                            {
+                                "name": "Other Game",
+                                "play_minutes": 30,
+                                "play_count": 1,
+                                "last_played": "2026-01-01T10:00:00+00:00",
+                                "platform": "ps5",
+                            },
+                        ]
+                    },
+                ),
+                MetricPoint(
+                    account_id=psn.id,
+                    metric="psn.games_played",
+                    local_date=date(2026, 1, 2),
+                    value=2.0,
+                    unit="games",
+                    details={},
+                ),
+            ]
+        )
+        session.commit()
+        dashboard = build_obsidian_dashboard(session, year=2026, generated_at=NOW)
+
+    gaming = dashboard["gaming"]
+    assert gaming["has_data"] is True
+    assert gaming["games_played"] == 2
+    assert gaming["trophy_level"] == 12
+    assert gaming["trophies"]["total"] == 4
+    assert gaming["playtime_hours"] == 3.0
+    assert gaming["recent_games"][0]["name"] == "Test Game"
+    assert gaming["top_games"][0]["play_minutes"] == 150
+
+
+def test_build_dashboard_watching_from_infuse(session_factory) -> None:
+    with session_factory() as session:
+        _seed_metrics(session)
+        infuse = get_or_create_account(
+            session,
+            source="infuse",
+            site="local",
+            external_id="local",
+        )
+        session.add_all(
+            [
+                ActivityEvent(
+                    account_id=infuse.id,
+                    kind="infuse.watched",
+                    external_key="infuse-file:movie",
+                    occurred_at=datetime(2026, 1, 5, 20, 0, tzinfo=TZ),
+                    local_date=date(2026, 1, 5),
+                    title="Test Movie",
+                    details={"media_type": "movie"},
+                ),
+                ActivityEvent(
+                    account_id=infuse.id,
+                    kind="infuse.watched",
+                    external_key="infuse-file:episode",
+                    occurred_at=datetime(2026, 1, 6, 21, 0, tzinfo=TZ),
+                    local_date=date(2026, 1, 6),
+                    title="Test.Show.S01E02.Episode.Title",
+                    details={"media_type": "video"},
+                ),
+            ]
+        )
+        session.commit()
+        dashboard = build_obsidian_dashboard(
+            session,
+            year=2026,
+            generated_at=NOW,
+        )
+
+    watching = dashboard["watching"]
+    assert watching["has_data"] is True
+    assert watching["total"] == 2
+    assert watching["movies"] == 1
+    assert watching["episodes"] == 1
+    assert watching["tv_shows"] == 1
+    assert watching["series"] == [{"name": "Test Show", "episodes": 1}]
+    day = next(item for item in watching["days"] if item["date"] == "2026-01-06")
+    assert day["value"] == 1
+    assert day["active"] is True
 
 
 def test_build_dashboard_dsh_tokens_week(session_factory) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
@@ -629,6 +630,234 @@ def _xiaohongshu_payload(
     }
 
 
+_INFUSE_S_EPISODE = re.compile(
+    r"(?:^|[.\s_-])S(\d{1,2})E(\d{1,2})(?:[.\s_-]|$)",
+    re.IGNORECASE,
+)
+_INFUSE_E_EPISODE = re.compile(
+    r"(?:^|[.\s_-])E(\d{2,3})(?:[.\s_-]|$)",
+    re.IGNORECASE,
+)
+
+
+def _infuse_series(prefix: str) -> str:
+    text = prefix.strip(" ._-[]()【】")
+    if not text:
+        return ""
+    if re.search(r"[\u4e00-\u9fff]", text):
+        if text.startswith("【") and "】" in text:
+            text = text[1 : text.index("】")]
+        else:
+            text = re.split(r"[.\[\]【】]+", text)[0]
+    else:
+        text = re.sub(r"[_\s]+", " ", text.replace(".", " "))
+    return text.strip(" ._-")[:120]
+
+
+def _infuse_media(event: ActivityEvent) -> tuple[str, str]:
+    details = event.details if isinstance(event.details, dict) else {}
+    media_type = str(details.get("media_type") or "video")
+    series = str(details.get("series") or "")
+    if media_type == "movie":
+        text = event.title or ""
+        match = _INFUSE_S_EPISODE.search(text) or _INFUSE_E_EPISODE.search(text)
+        if match:
+            return "episode", _infuse_series(text[: match.start()])
+        return "movie", ""
+    if media_type == "episode":
+        if series:
+            return "episode", series
+        text = event.title or ""
+        if (not text or text == "Infuse episode" or not (
+            _INFUSE_S_EPISODE.search(text) or _INFUSE_E_EPISODE.search(text)
+        )) and details.get("path"):
+            text = Path(str(details["path"])).stem
+        match = _INFUSE_S_EPISODE.search(text) or _INFUSE_E_EPISODE.search(text)
+        return "episode", _infuse_series(text[: match.start()]) if match else "未识别剧集"
+    text = event.title or ""
+    if not text and details.get("path"):
+        text = Path(str(details["path"])).stem
+    match = _INFUSE_S_EPISODE.search(text) or _INFUSE_E_EPISODE.search(text)
+    if match:
+        return "episode", _infuse_series(text[: match.start()])
+    return "movie", ""
+
+
+def _minutes_to_hours(value: Any) -> float:
+    return round(float(value or 0) / 60, 2)
+
+
+def _gaming_payload(session: Session) -> dict[str, Any]:
+    trophies = _latest_metric(session, source="psn", metric="psn.trophies_total")
+    playtime = _latest_metric(session, source="psn", metric="psn.playtime_minutes")
+    if trophies is None and playtime is None:
+        return {"has_data": False}
+    trophy_details = trophies.details if trophies and isinstance(trophies.details, dict) else {}
+    playtime_details = (
+        playtime.details if playtime and isinstance(playtime.details, dict) else {}
+    )
+    raw_titles = playtime_details.get("titles")
+    if not isinstance(raw_titles, list):
+        raw_titles = []
+    grouped: dict[str, dict[str, Any]] = {}
+    for raw_title in raw_titles:
+        if not isinstance(raw_title, dict):
+            continue
+        name = str(raw_title.get("name") or "").strip()
+        if not name:
+            continue
+        entry = grouped.setdefault(
+            name,
+            {
+                "name": name,
+                "play_minutes": 0.0,
+                "play_count": 0,
+                "last_played": "",
+                "platforms": [],
+                "title_ids": [],
+            },
+        )
+        entry["play_minutes"] += float(raw_title.get("play_minutes") or 0)
+        entry["play_count"] += int(raw_title.get("play_count") or 0)
+        last_played = str(raw_title.get("last_played") or "")
+        entry["last_played"] = max(entry["last_played"], last_played)
+        platform = str(raw_title.get("platform") or "").strip()
+        if platform and platform not in entry["platforms"]:
+            entry["platforms"].append(platform)
+        title_id = raw_title.get("title_id")
+        if title_id is not None and title_id not in entry["title_ids"]:
+            entry["title_ids"].append(title_id)
+    games = list(grouped.values())
+    for game in games:
+        game["play_minutes"] = round(game["play_minutes"], 2)
+        game["play_hours"] = _minutes_to_hours(game["play_minutes"])
+    recent = sorted(
+        (game for game in games if game["last_played"]),
+        key=lambda game: game["last_played"],
+        reverse=True,
+    )[:6]
+    top = sorted(games, key=lambda game: game["play_minutes"], reverse=True)[:6]
+    for game in recent + top:
+        game.pop("title_ids", None)
+    return {
+        "has_data": True,
+        "online_id": trophy_details.get("online_id") or "",
+        "trophy_level": int(trophy_details.get("trophy_level", 0) or 0),
+        "trophy_progress": int(trophy_details.get("progress", 0) or 0),
+        "trophy_tier": int(trophy_details.get("tier", 0) or 0),
+        "trophies": {
+            "total": int(trophies.value if trophies else 0),
+            "platinum": int(trophy_details.get("platinum", 0) or 0),
+            "gold": int(trophy_details.get("gold", 0) or 0),
+            "silver": int(trophy_details.get("silver", 0) or 0),
+            "bronze": int(trophy_details.get("bronze", 0) or 0),
+        },
+        "games_played": len(games),
+        "playtime_minutes": round(float(playtime.value if playtime else 0), 2),
+        "playtime_hours": _minutes_to_hours(playtime.value if playtime else 0),
+        "recent_games": recent,
+        "top_games": top,
+    }
+
+
+def _watching_payload(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    day_range = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    values = {day: 0.0 for day in day_range}
+    day_media: dict[date, list[dict[str, Any]]] = {day: [] for day in day_range}
+    events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == "infuse",
+            ActivityEvent.kind == "infuse.watched",
+        )
+        .order_by(ActivityEvent.occurred_at, ActivityEvent.id)
+    ).all()
+    movies = 0
+    episodes = 0
+    series_counts: dict[str, int] = {}
+    poster_wall: dict[str, str] = {}
+    for event in events:
+        media_type, series = _infuse_media(event)
+        if media_type == "movie":
+            movies += 1
+            details = event.details if isinstance(event.details, dict) else {}
+            poster_url = str(details.get("poster_url") or "").strip()
+            if event.local_date.year == year and poster_url:
+                poster_wall.setdefault(event.title or "", poster_url)
+        else:
+            episodes += 1
+            if series:
+                series_counts[series] = series_counts.get(series, 0) + 1
+        if event.local_date in values:
+            values[event.local_date] = 1.0
+            details = event.details if isinstance(event.details, dict) else {}
+            day_media[event.local_date].append(
+                {
+                    "title": event.title or "",
+                    "media_type": media_type,
+                    "series": series,
+                    "season": details.get("season"),
+                    "episode": details.get("episode"),
+                }
+            )
+    if not events:
+        return {"has_data": False, "days": []}
+    recent = []
+    for event in events[-10:]:
+        media_type, series = _infuse_media(event)
+        details = event.details if isinstance(event.details, dict) else {}
+        recent.append(
+            {
+                "title": event.title or "",
+                "media_type": media_type,
+                "series": series,
+                "season": details.get("season"),
+                "episode": details.get("episode"),
+                "date": event.local_date.isoformat(),
+            }
+        )
+    recent.reverse()
+    return {
+        "has_data": True,
+        "total": len(events),
+        "movies": movies,
+        "tv_shows": len(series_counts),
+        "episodes": episodes,
+        "series": [
+            {"name": name, "episodes": count}
+            for name, count in sorted(
+                series_counts.items(), key=lambda item: (-item[1], item[0])
+            )
+        ],
+        "days": [
+            {
+                "date": day.isoformat(),
+                "value": _number(values.get(day, 0.0)),
+                "active": values.get(day, 0.0) > 0,
+                "media": day_media.get(day, []),
+            }
+            for day in day_range
+        ],
+        "recent": recent,
+        "poster_wall": [
+            {"title": title, "poster_url": url}
+            for title, url in sorted(poster_wall.items())
+        ],
+        "poster_wall_year": year,
+    }
+
+
 def _dsh_tokens_payload(
     session: Session,
     *,
@@ -810,7 +1039,7 @@ def build_obsidian_dashboard(
         ).get("sources", [])
     )
     return {
-        "version": 11,
+        "version": 13,
         "generated_at": generated_at.isoformat(timespec="seconds"),
         "year": year,
         "sources": [
@@ -823,6 +1052,12 @@ def build_obsidian_dashboard(
             tz=generated_at.tzinfo,
         ),
         "creation": creation,
+        "watching": _watching_payload(
+            session,
+            year=year,
+            tz=generated_at.tzinfo,
+        ),
+        "gaming": _gaming_payload(session),
         "dsh_tokens": _dsh_tokens_payload(
             session,
             generated_at=generated_at,

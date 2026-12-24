@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     duolingo_jwt: str | None = None
     duolingo_timeout: float = Field(default=15.0, gt=0)
 
+    psn_npsso: str | None = None
+    trakt_client_id: str | None = None
+    trakt_client_secret: str | None = None
+
     obsidian_dashboard_path: str | None = None
     apple_health_ingest_token: str | None = None
 
@@ -43,6 +47,9 @@ class Settings(BaseSettings):
         "leetcode_cn_session",
         "leetcode_cn_csrf_token",
         "duolingo_username",
+        "psn_npsso",
+        "trakt_client_id",
+        "trakt_client_secret",
         "apple_health_ingest_token",
         mode="before",
     )

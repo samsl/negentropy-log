@@ -22,6 +22,8 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | **Douyin** | Publish time, title, content type, review status, views, likes, follower gain, and other metrics | Official export from Creator Center: `content/manage` → `Export data` → `作品列表导出.xlsx` | Optional: daily export by a local Chrome script |
 | **Xiaohongshu** | Publish time, title, content type, views, impressions, likes, favorites, shares, follower gain, and other metrics | Official export from Creator Center: `Data dashboard → Content analysis → Export data` → `笔记列表明细表.xlsx` | Optional: daily export by a local Chrome script |
 | **DSH (DeepSeek Harness)** | Daily token usage from local session logs (uncached input, output, cache read, cache write) | Reads session logs under `~/.dsh/sessions` | Hourly, inside the API process when session logs exist |
+| **Infuse (macOS history)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Local `com.firecore.media.meta.db` import | Manual / repeatable CLI import |
+| **PlayStation Network** | Trophy level / counts, total playtime, recent games, per-game playtime | NPSSO cookie; exchange once for a local refresh-token cache | Daily at 23:55 when configured and scheduler is enabled |
 
 ## What it does
 
@@ -69,10 +71,15 @@ uv run python -m app.cli sync duolingo
 # Optional: DSH tokens (fails if there are no local DSH session logs)
 uv run python -m app.cli sync dsh
 
+# Optional: PlayStation trophy and playtime data
+# uv run python -m app.cli sync psn
+
 # Apple Health / Douyin / Xiaohongshu: import export files
 # uv run python -m app.cli import apple_health /path/to/export.zip
 # uv run python -m app.cli import douyin /path/to/作品列表导出.xlsx
 # uv run python -m app.cli import xiaohongshu /path/to/笔记列表明细表.xlsx
+# Infuse historical watch state from the macOS database
+# uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 
 uv run python -m app.cli export obsidian
 uv run uvicorn app.main:app --reload
@@ -96,6 +103,7 @@ All configuration lives in a local `.env` file; see `.env.example` for the templ
 | `DUOLINGO_USERNAME` | empty | Duolingo username |
 | `DUOLINGO_JWT` | empty | Optional Duolingo JWT for historical daily XP and learning time |
 | `DUOLINGO_TIMEOUT` | `15` | Duolingo endpoint timeout in seconds |
+| `PSN_NPSSO` | empty | PSN NPSSO cookie; exchanged for a local refresh-token cache under `data/psn/` |
 | `OBSIDIAN_DASHBOARD_PATH` | empty | Dashboard JSON output path; auto-export runs after a successful sync when set |
 | `APPLE_HEALTH_INGEST_TOKEN` | empty | Token for Apple Health / workout ingest; related endpoints are disabled when empty |
 | `SCHEDULER_ENABLED` | `false` | Whether the API process starts its in-process scheduler |
@@ -103,6 +111,8 @@ All configuration lives in a local `.env` file; see `.env.example` for the templ
 | `DUOLINGO_SYNC_HOUR` / `DUOLINGO_SYNC_MINUTE` | `23` / `30` | Daily Duolingo sync time |
 
 DSH tokens require no account configuration. The source reads `~/.dsh/sessions` for the current user and syncs hourly at minute 7 when the API process has its scheduler enabled and session logs exist. Token totals include cache reads and are not a DeepSeek bill.
+
+PSN requires only `PSN_NPSSO`. On first use, the importer exchanges it for a local refresh-token cache written with mode `600` under `data/psn/`; subsequent syncs reuse and refresh that cache. Read-only collection follows PlayStation's private endpoints, so API changes and terms-of-use risk apply.
 
 ## Connecting each source
 
@@ -175,6 +185,24 @@ uv run python -m app.cli sync dsh
 
 The importer aggregates token usage from `assistant/message` events by day, including uncached input, output, cache read, and cache write. The metric is `dsh.tokens_daily`.
 
+### Infuse local history
+
+The Infuse macOS client keeps an iCloud-synced SQLite database at:
+
+```text
+~/Library/Containers/com.firecore.infuse/Data/Library/Preferences/InternalPrefs/com.firecore.media.meta.db
+```
+
+Import watched files and metadata-only watched entries (including deleted library items) with:
+
+```bash
+uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
+```
+
+The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. New Trakt sync is a separate connector.
+
+The homepage now has three top-level tabs: **Current**, **Gaming**, and **Media**. The Gaming tab uses the exported `gaming` section for trophy counts, playtime, recent games, and the playtime ranking. The Media tab uses `watching`: movie and TV-show counts, a year heatmap whose tooltips list what was watched, and a hidden 2026 poster wall opened by the year button. No poster images are downloaded; poster walls use remote TMDb/Trakt URLs to keep the Vault small.
+
 ### Obsidian dashboard
 
 After setting `OBSIDIAN_DASHBOARD_PATH`, a successful sync exports automatically. You can also run:
@@ -183,7 +211,7 @@ After setting `OBSIDIAN_DASHBOARD_PATH`, a successful sync exports automatically
 uv run python -m app.cli export obsidian
 ```
 
-The dashboard JSON is currently **v11**. `creation.sources[]` contains both Douyin and Xiaohongshu; the homepage merges them into one CREATION card with a tabbed heatmap. The top level also contains `health`, `dsh_tokens`, and `alerts[]`. The DataviewJS dashboard itself is currently tied to a private Obsidian Vault and is not included in this repository; this repository provides the export pipeline and a stable JSON contract.
+The dashboard JSON is currently **v13**. `creation.sources[]` contains both Douyin and Xiaohongshu; the homepage merges them into one CREATION card with a tabbed heatmap. The top level also contains `health`, `watching`, `gaming`, `dsh_tokens`, and `alerts[]`. The DataviewJS dashboard itself is currently tied to a private Obsidian Vault and is not included in this repository; this repository provides the export pipeline and a stable JSON contract.
 
 ## Automatic sync
 

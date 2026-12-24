@@ -199,3 +199,19 @@
 
 - README 中英文版本加入 `assets/dashboard.png` 看板截图。
 - README 暂不展示 Klomimory 定制插件相关说明；截图也使用不包含 Klomimory 的版本。
+
+### Infuse 历史导入与首页分区 tab
+
+- 新增 `app/connectors/infuse.py`、`app/services/infuse_import.py` 和 CLI `import infuse <db>`：读取 macOS Infuse 的 `com.firecore.media.meta.db`，导入已看文件与元数据中保留的已删除观看记录，并归档数据库快照。
+- 看板 JSON 升级到 **v12**，新增顶层 `watching`：电影数、电视剧数、剧集数、按日观看量热力图和最近观看。
+- 首页新增「当前 / 游戏 / 影音」顶层 tab，默认「当前」；「游戏」暂为 PSN 占位，影音 tab 使用 Infuse 数据。
+- 影音卡片展示电影 43 部、电视剧 6 部、剧集 60 集、累计 103 次观看（按当前库内数据）。
+- 当前测试 **58 项通过**。
+
+### PSN 游戏数据与影音海报墙
+
+- 新增 PSN connector：读取 NPSSO 并缓存本机 refresh token，采集奖杯等级 / 数量、累计游戏时长、最近游玩和单游戏时长；`sync psn` 与每日 23:55 调度。
+- 看板 JSON 升级到 **v13**，新增顶层 `gaming`；首页「游戏」tab 展示奖杯、时长、最近游玩和时长榜。
+- 影音热力图改为「当天看了什么」：不再显示观看次数，悬停列出当天影片 / 剧集；摘要显示电影、电视剧和剧集数量。
+- 新增 2026 海报墙数据与按钮：默认隐藏，点击「2026」展开；海报全部走远程 TMDb / Trakt URL，不写 Vault 图片；当前可用海报来自 Infuse 与 Trakt 匹配。
+- 当前测试 **59 项通过**。

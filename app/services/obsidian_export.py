@@ -858,10 +858,18 @@ def _gaming_payload(
             key=lambda game: game.get("play_minutes") or 0,
             reverse=True,
         )
+        year_play_minutes = sum(float(game.get("play_minutes") or 0) for game in year_games)
+        year_trophies = sum(
+            sum(int(value or 0) for value in ((game.get("trophy") or {}).get("earned") or {}).values())
+            for game in year_games
+        )
         game_years.append(
             {
                 "year": int(year_key),
                 "game_count": len(year_games),
+                "playtime_minutes": round(year_play_minutes, 2),
+                "playtime_hours": _minutes_to_hours(year_play_minutes),
+                "trophies": year_trophies,
                 "games": year_games,
                 "preview_games": [
                     {"name": game["name"], "image_url": game.get("image_url") or ""}
@@ -1205,6 +1213,7 @@ def _merged_watching_payload(
     year_stats: dict[int, dict[str, Any]] = {}
     movies = 0
     episodes = 0
+    watch_minutes = 0.0
     series_counts: dict[str, int] = {}
     recent: list[dict[str, Any]] = []
     for event in events:
@@ -1219,10 +1228,13 @@ def _merged_watching_payload(
             series = str(details.get("series") or details.get("title") or event.title or "")
             event_episodes = int(details.get("episodes") or 0)
         title = event.title or series
+        event_watch_minutes = float(details.get("watch_minutes") or 0)
+        watch_minutes += event_watch_minutes
         entry = year_stats.setdefault(
             event.local_date.year,
-            {"movies": 0, "series": set(), "episodes": 0, "posters": {}},
+            {"movies": 0, "series": set(), "episodes": 0, "posters": {}, "watch_minutes": 0.0},
         )
+        entry["watch_minutes"] += event_watch_minutes
         if tv:
             episodes += event_episodes
             series_counts[series] = series_counts.get(series, 0) + 1
@@ -1270,6 +1282,7 @@ def _merged_watching_payload(
                 "movies": stats["movies"],
                 "tv_shows": len(stats["series"]),
                 "episodes": stats["episodes"],
+                "watch_minutes": round(stats["watch_minutes"], 2),
                 "poster_previews": poster_items[:3],
                 "poster_wall": poster_items,
             }
@@ -1283,12 +1296,13 @@ def _merged_watching_payload(
         current_year = current_card["year"]
     return {
         "has_data": True,
-        "key": "merged",
-        "label": "观影",
+        "key": "infuse",
+        "label": "Infuse",
         "total": len(events),
         "movies": movies,
         "tv_shows": len(series_counts),
         "episodes": episodes,
+        "watch_minutes": round(watch_minutes, 2),
         "series": [
             {"name": name, "episodes": count}
             for name, count in sorted(

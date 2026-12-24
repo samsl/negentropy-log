@@ -27,8 +27,11 @@ CONNECTOR_VERSION = "douban/1"
 EVENT_KIND = "douban.watched"
 OPERATION = "douban_interests"
 EPISODES_CACHE = BASE_DIR / "data" / "douban" / "episodes_cache.json"
+DURATIONS_CACHE = BASE_DIR / "data" / "douban" / "durations_cache.json"
 INTERESTS_URL = "https://m.douban.com/rexxar/api/v2/user/{user_id}/interests"
 TV_URL = "https://m.douban.com/rexxar/api/v2/tv/{subject_id}"
+MOVIE_URL = "https://m.douban.com/rexxar/api/v2/movie/{subject_id}"
+ABSTRACT_URL = "https://movie.douban.com/j/subject_abstract?subject_id={subject_id}"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
     "Referer": "https://movie.douban.com/",
@@ -49,14 +52,37 @@ def _load_episode_cache(path: Path = EPISODES_CACHE) -> dict[str, int]:
     return {str(key): int(value) for key, value in data.items() if isinstance(value, int)}
 
 
-def _save_episode_cache(cache: dict[str, int], path: Path = EPISODES_CACHE) -> None:
+def _save_cache(cache: dict[str, int], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     temp.replace(path)
 
 
-def _interest_row(interest: dict[str, Any], episodes: int | None) -> dict[str, Any]:
+def _save_episode_cache(cache: dict[str, int], path: Path = EPISODES_CACHE) -> None:
+    _save_cache(cache, path)
+
+
+def _duration_minutes(durations: Any) -> int | None:
+    if isinstance(durations, list):
+        if not durations:
+            return None
+        text = str(durations[0])
+    elif durations:
+        text = str(durations)
+    else:
+        return None
+    hours = re.search(r"(\d+)\s*小时", text)
+    minutes = re.search(r"(\d+)\s*分钟", text)
+    total = 0
+    if hours:
+        total += int(hours.group(1)) * 60
+    if minutes:
+        total += int(minutes.group(1))
+    return total or None
+
+
+def _interest_row(interest: dict[str, Any], episodes: int | None, duration: int | None = None) -> dict[str, Any]:
     subject = interest.get("subject") if isinstance(interest.get("subject"), dict) else {}
     return {
         "interest_id": interest.get("id"),
@@ -67,6 +93,7 @@ def _interest_row(interest: dict[str, Any], episodes: int | None) -> dict[str, A
         "type": subject.get("type") or "",
         "subtype": subject.get("subtype") or "",
         "episodes": episodes,
+        "duration_minutes": duration,
         "watched_at": interest.get("create_time") or "",
         "rating": (interest.get("rating") or {}).get("value"),
         "subject_rating": (subject.get("rating") or {}).get("value"),
@@ -89,6 +116,7 @@ class DoubanConnector:
         cookie: str | None = None,
         timeout: float = 20.0,
         episodes_cache: str | Path | None = None,
+        durations_cache: str | Path | None = None,
         client: httpx.Client | None = None,
     ) -> None:
         self.user_id = str(user_id).strip()
@@ -100,6 +128,11 @@ class DoubanConnector:
             Path(episodes_cache).expanduser()
             if episodes_cache is not None
             else EPISODES_CACHE
+        )
+        self.durations_cache_path = (
+            Path(durations_cache).expanduser()
+            if durations_cache is not None
+            else DURATIONS_CACHE
         )
         self._external_client = client
 
@@ -163,18 +196,41 @@ class DoubanConnector:
                 unique[key] = interest
         return list(unique.values())
 
-    def _episode_count(self, client: httpx.Client, subject_id: str) -> int | None:
+    def _tv_detail(self, client: httpx.Client, subject_id: str) -> tuple[int | None, int | None]:
         try:
             detail = self._get_json(client, TV_URL.format(subject_id=subject_id))
         except ConnectorError:
-            return None
+            return None, None
         if not isinstance(detail, dict):
-            return None
+            return None, None
         count = detail.get("episodes_count")
         try:
-            return int(count) if count is not None else None
+            episodes = int(count) if count is not None else None
         except (TypeError, ValueError):
-            return None
+            episodes = None
+        return episodes, _duration_minutes(detail.get("durations"))
+
+    def _abstract_detail(self, client: httpx.Client, subject_id: str) -> tuple[int | None, int | None]:
+        try:
+            data = self._get_json(
+                client,
+                ABSTRACT_URL.format(subject_id=subject_id),
+            )
+        except ConnectorError:
+            return None, None
+        subject = data.get("subject") if isinstance(data, dict) else None
+        if not isinstance(subject, dict):
+            return None, None
+        count = subject.get("episodes_count")
+        try:
+            episodes = int(count) if count not in (None, "") else None
+        except (TypeError, ValueError):
+            episodes = None
+        return episodes, _duration_minutes(subject.get("duration"))
+
+    def _movie_duration(self, client: httpx.Client, subject_id: str) -> int | None:
+        _, duration = self._abstract_detail(client, subject_id)
+        return duration
 
     def pull(
         self,
@@ -191,20 +247,36 @@ class DoubanConnector:
         try:
             interests = self._fetch_interests(client)
             cache = _load_episode_cache(self.episodes_cache_path)
+            durations = _load_episode_cache(self.durations_cache_path)
             rows: list[dict[str, Any]] = []
             for interest in interests:
                 subject = interest.get("subject") if isinstance(interest.get("subject"), dict) else {}
                 subject_id = str(subject.get("id") or "")
                 episodes: int | None = None
-                if subject.get("type") == "tv" and subject_id:
-                    episodes = cache.get(subject_id)
-                    if episodes is None:
-                        episodes = self._episode_count(client, subject_id)
-                        if episodes is not None:
-                            cache[subject_id] = episodes
+                duration: int | None = None
+                if subject_id:
+                    duration = durations.get(subject_id)
+                    if subject.get("type") == "tv":
+                        episodes = cache.get(subject_id)
+                        if episodes is None or duration is None:
+                            abstract_episodes, abstract_duration = self._abstract_detail(
+                                client, subject_id
+                            )
+                            episodes = episodes if episodes is not None else abstract_episodes
+                            duration = duration if duration is not None else abstract_duration
+                            if episodes is not None:
+                                cache[subject_id] = episodes
+                            if duration is not None:
+                                durations[subject_id] = duration
+                            time.sleep(0.25)
+                    elif duration is None:
+                        duration = self._movie_duration(client, subject_id)
+                        if duration is not None:
+                            durations[subject_id] = duration
                         time.sleep(0.25)
-                rows.append(_interest_row(interest, episodes))
+                rows.append(_interest_row(interest, episodes, duration))
             _save_episode_cache(cache, self.episodes_cache_path)
+            _save_cache(durations, self.durations_cache_path)
         finally:
             if close_client:
                 client.close()
@@ -310,6 +382,14 @@ def normalize_douban(
                     "series": series,
                     "season": season,
                     "episodes": row.get("episodes"),
+                    "duration_minutes": row.get("duration_minutes"),
+                    "watch_minutes": (
+                        row.get("duration_minutes")
+                        if media_type == "movie"
+                        else (
+                            (row.get("episodes") or 0) * (row.get("duration_minutes") or 0)
+                        )
+                    ),
                     "year": row.get("year") or "",
                     "rating": row.get("rating"),
                     "subject_rating": row.get("subject_rating"),

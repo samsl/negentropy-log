@@ -19,6 +19,9 @@ from app.connectors.base import (
     Normalizer,
     RawEnvelope,
 )
+from app.connectors.douban import SITE as DOUBAN_SITE
+from app.connectors.douban import SOURCE as DOUBAN_SOURCE
+from app.connectors.douban import DoubanConnector, normalize_douban
 from app.connectors.douyin import SITE as DOUYIN_SITE
 from app.connectors.douyin import SOURCE as DOUYIN_SOURCE
 from app.connectors.douyin import (
@@ -72,6 +75,8 @@ def get_normalizer(source: str, site: str = "") -> Normalizer:
         return normalize_dsh
     if source == INFUSE_SOURCE and site == INFUSE_SITE:
         return normalize_infuse
+    if source == DOUBAN_SOURCE and site == DOUBAN_SITE:
+        return normalize_douban
     if source == PSN_SOURCE:
         return normalize_psn
     raise ValueError(f"No normalizer registered for source={source!r} site={site!r}")
@@ -80,6 +85,8 @@ def get_normalizer(source: str, site: str = "") -> Normalizer:
 __all__ = [
     "APPLE_HEALTH_SITE",
     "APPLE_HEALTH_SOURCE",
+    "DOUBAN_SITE",
+    "DOUBAN_SOURCE",
     "DOUYIN_SITE",
     "DOUYIN_SOURCE",
     "DSH_SITE",
@@ -101,6 +108,7 @@ __all__ = [
     "ConnectorPullResult",
     "ConnectorSchemaError",
     "ConnectorUserNotFound",
+    "DoubanConnector",
     "DouyinConnector",
     "DshUsageConnector",
     "DuolingoConnector",
@@ -115,6 +123,7 @@ __all__ = [
     "XiaohongshuConnector",
     "get_normalizer",
     "normalize_apple_health",
+    "normalize_douban",
     "normalize_douyin",
     "normalize_dsh",
     "normalize_duolingo",

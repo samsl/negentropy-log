@@ -23,6 +23,7 @@
 | **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage（未缓存输入、输出、缓存读取、缓存写入） | 读取 `~/.dsh/sessions` 下的 session 日志 | API 进程每小时同步（存在 session 日志时才启用） |
 | **Infuse（macOS 历史）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 读取本机 `com.firecore.media.meta.db` | 手动 / 可重复 CLI 导入 |
 | **PlayStation Network** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | NPSSO Cookie；首次换取本机 refresh-token 缓存 | 配置且开启调度器后每日 23:55 |
+| **豆瓣** | 看过的电影和电视剧季；评分、标签、标记时间、海报；看过的电视剧季按全季集数计入 | 通过豆瓣数字用户 ID 读取公开「看过」列表；私密列表可加 Cookie | 配置且开启调度器后每日 23:40 |
 
 ## 它能做什么
 
@@ -73,6 +74,9 @@ uv run python -m app.cli sync dsh
 # 可选：PlayStation 奖杯与游戏时长
 # uv run python -m app.cli sync psn
 
+# 可选：豆瓣电影 / 剧集
+# uv run python -m app.cli sync douban
+
 # Apple Health / 抖音 / 小红书：拿到导出文件后导入
 # uv run python -m app.cli import apple_health /path/to/export.zip
 # uv run python -m app.cli import douyin /path/to/作品列表导出.xlsx
@@ -103,6 +107,8 @@ uv run uvicorn app.main:app --reload
 | `DUOLINGO_JWT` | 空 | 可选 Duolingo JWT，用于历史每日 XP / 时长 |
 | `DUOLINGO_TIMEOUT` | `15` | Duolingo 接口超时（秒） |
 | `PSN_NPSSO` | 空 | PSN NPSSO Cookie；首次换取 `data/psn/` 下的本机 refresh-token 缓存 |
+| `DOUBAN_USER_ID` | 空 | 豆瓣数字用户 ID，用于读取公开的看过电影 / 剧集列表 |
+| `DOUBAN_COOKIE` | 空 | 可选，读取私密豆瓣列表时的浏览器 Cookie |
 | `OBSIDIAN_DASHBOARD_PATH` | 空 | 看板 JSON 输出路径；填写后同步成功就自动导出 |
 | `APPLE_HEALTH_INGEST_TOKEN` | 空 | Apple Health / workout 推送鉴权 Token；为空时相关接口关闭 |
 | `SCHEDULER_ENABLED` | `false` | 是否由 API 进程启动定时同步 |
@@ -112,6 +118,8 @@ uv run uvicorn app.main:app --reload
 DSH Token 没有账号配置：它读取当前用户的 `~/.dsh/sessions`，存在 session 日志时 API 进程每小时第 7 分钟同步。Token 总量包含缓存读取，不能当作 DeepSeek 账单。
 
 PSN 只需要 `PSN_NPSSO`。首次使用会换取本机 refresh-token 缓存，写入 `data/psn/` 且权限为 `600`；后续同步复用并自动刷新。PSN 是只读的非公开接口，存在接口变更和平台使用条款风险；它也**不提供历史每日时长**，每日游戏热力图从首次快照开始按累计增量追踪。
+
+豆瓣通过 `DOUBAN_USER_ID` 读取公开的「看过」列表；每条电视剧季记录会补抓该季集数，并按全季集数计入。若列表私密，需要额外设置 `DOUBAN_COOKIE`。
 
 ## 各数据源接入
 
@@ -192,7 +200,7 @@ uv run python -m app.cli sync dsh
 uv run python -m app.cli export obsidian
 ```
 
-首页现在有「当前 / 温度」两个顶层 tab：温度 tab 把游戏和影音合在一起，用一段 welcome 说明解释多样性与大模型 temperature 的类比。影音使用 `watching`（电影 / 电视剧数量、按天观看内容热力图、2026 年份卡展开远程海报墙）；游戏使用 `gaming`（奖杯 / 时长、按最近游玩年份的年份卡，点击展开带封面和奖杯进度的游戏列表）。不在 Vault 里下载海报或游戏封面，全部使用远程 URL。
+首页现在有「当前 / 温度」两个顶层 tab：温度 tab 把游戏和影音合在一起，用一段 welcome 说明解释多样性与大模型 temperature 的类比。影音使用 `watching`，里面有 **Infuse** 和 **豆瓣** 两个来源卡，各自有电影 / 电视剧数量、按天观看内容热力图，以及 2026 年份卡展开远程海报墙；游戏使用 `gaming`（奖杯 / 时长、按最近游玩年份的年份卡，点击展开带封面和奖杯进度的游戏列表）。不在 Vault 里下载海报或游戏封面，全部使用远程 URL。
 
 当前 dashboard JSON 为 **v13**。`creation.sources[]` 同时包含抖音和小红书，两者在首页合并为一个 CREATION 卡片，用 tab 切换热力图；另外顶层还有 `health`、`watching`、`gaming`、`dsh_tokens` 和 `alerts[]`。看板前端目前与个人 Obsidian Vault 绑定，不在本仓库中；本仓库负责生成稳定的 JSON。
 
@@ -260,7 +268,7 @@ uv run ruff check app tests migrations
 uv run alembic check
 ```
 
-当前 **56 项测试通过**。连接器测试使用 `tests/fixtures/` 的合成数据，不访问真实平台。
+当前 **61 项测试通过**。连接器测试使用 `tests/fixtures/` 的合成数据，不访问真实平台。
 
 ## 已知限制
 

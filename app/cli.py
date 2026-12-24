@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.config import BASE_DIR, get_settings
 from app.connectors import (
     APPLE_HEALTH_SOURCE,
+    DOUBAN_SOURCE,
     DOUYIN_SOURCE,
     DSH_SOURCE,
     DUOLINGO_SOURCE,
@@ -266,7 +267,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_db = subparsers.add_parser("init-db", help="创建 / 迁移 SQLite 数据库")
     init_db.set_defaults(func=_cmd_init_db)
 
-    supported_sources = [LEETCODE_SOURCE, DUOLINGO_SOURCE, DSH_SOURCE, PSN_SOURCE]
+    supported_sources = [LEETCODE_SOURCE, DUOLINGO_SOURCE, DSH_SOURCE, PSN_SOURCE, DOUBAN_SOURCE]
     sync = subparsers.add_parser("sync", help="同步一个数据源")
     sync.add_argument("source", choices=supported_sources, help="数据源")
     sync.add_argument("--username", help="覆盖该数据源的用户名配置")

@@ -21,6 +21,7 @@
 - `app/connectors/xlsx.py`：抖音 / 小红书共用的标准库 XLSX 读取（sharedStrings + inlineStr）。
 - `app/connectors/infuse.py`：读取 macOS Infuse 数据库的已看文件与元数据记录，生成 `infuse.watched` 事件。
 - `app/connectors/psn.py`：PSN NPSSO 认证、refresh-token 本机缓存、奖杯 / 时长 / 最近游玩采集与规范化。
+- `app/connectors/douban.py`：豆瓣公开「看过」列表、电视剧季集数补全与规范化；电视剧按整季集数计入。
 - `deploy/launchd/`：不含个人信息的 LaunchAgent 示例（`__PROJECT_DIR__` / `__HOME__` 占位符）。
 - `app/services/ingestion.py`：唯一入库通道；先提交 raw，再规范化并 UPSERT facts。
 - `app/services/sync.py`：多数据源同步编排、`sync_run`、失败留痕、来源分发。
@@ -39,9 +40,9 @@
 - `app/api/v1/`：FastAPI 路由；`metrics.py` 同时提供 `/metrics` 与 `/summary`。
 - `app/metrics/registry.py`：指标字典（名称、单位、聚合方式、说明）。
 - `app/models.py`：`source_account` / `sync_run` / `raw_record` / `metric_point` / `activity_event`。
-- `app/cli.py`：`init-db` / `sync`（`leetcode` / `duolingo` / `dsh`）/ `import apple_health` / `import douyin` / `import xiaohongshu` / `import infuse` / `sync psn` / `replay` / `report` / `export`。
+- `app/cli.py`：`init-db` / `sync`（`leetcode` / `duolingo` / `dsh`）/ `import apple_health` / `import douyin` / `import xiaohongshu` / `import infuse` / `sync psn` / `sync douban` / `replay` / `report` / `export`。
 - `migrations/`：Alembic；当前版本 `4c594eb0ecb0`。
-- `app/scheduler.py`：按数据源配置的同步任务；LeetCode / Duolingo 每天 12:00，DSH Token 每小时第 7 分钟；PSN 每天 23:55。
+- `app/scheduler.py`：按数据源配置的同步任务；LeetCode / Duolingo 每天 12:00，DSH Token 每小时第 7 分钟；PSN 每天 23:55；豆瓣每天 23:40。
 - `tests/`：fixture + MockTransport；不访问真实平台接口。
 
 ## 业务约束
@@ -88,6 +89,6 @@ uv run alembic check
 - P0 / P1 已实现（LeetCode CN 竖切片），并已接入 Duolingo 公开资料与 JWT 历史（`xp_summaries`），支持年度打卡统计。
 - 已接入 LeetCode 登录态历史：已解题列表（难度）、当前年通过提交明细（题目 / 难度）；首页 LEARNING 卡片用 icon tab 切换热力图，顶部常驻 LeetCode / Duolingo / Klomimory 总览；LeetCode 悬停展示题目与难度，Duolingo 只展示日期和学习时间。
 - 已实现 Apple Health 导入第一批：每日步数（iPhone 优先 + 来源兜底）与 workout 事件；原始导出归档、按月 raw 分片、幂等导入与测试。已用真实导出验证导入与归档；首页已新增独立 HEALTH 卡片（红色运动时长热力图 + 运动 / 步数概览；悬停逐条显示运动类型 / 开始时间 / 时长 / 卡路里），学习卡片边框随 tab 切换品牌色，DSH WEB 卡片使用 DeepSeek logo 与品牌蓝；睡眠 / 活动能量 / 静息心率未做。
-- 已实现 LeetCode / Duolingo 登录态过期时的公开数据降级与首页 token 告警；每日自动同步可通过 `.env` 开启（示例 LaunchAgent 常驻 API，`caffeinate` 防止空转休眠）；新增 MyActivityLog 兼容接口、通用 workout 推送接口与 token 校验；抖音作品列表 xlsx 导入、CREATION 播放量 / 粉丝增量 / 白底黑边黑块主题、每日 `content/manage` Chrome 自动导出（23:30）已接入并实跑成功；小红书官方 xlsx 导入、与抖音合并的首页 CREATION 卡片及每日 Chrome 自动导出（23:45）已接入并实跑成功；Infuse macOS 历史数据库导入（101 条文件观看 + 1 条元数据旧记录）、首页「当前 / 温度」顶层 tab（游戏与影音合并）、PSN 游戏卡片 / 年份卡 / 游戏列表、影音热力图与 2026 海报墙已接入；DSH Token 每小时同步接入 `dsh.tokens_daily`，首页 DSH 状态卡内嵌紧凑版本周折线图；LEARNING 已合并 Klomimory 词卡复习（读取插件 activityLog，旧 WORD REVIEW 卡片移除）；UPNEXT 改为飞书式 7 天时间网格（任务无时间时按渠道默认，当天列高亮），CALENDAR / SHORTCUTS 卡片已移除；首页默认隐藏步数；当前测试 **59 项通过**。
+- 已实现 LeetCode / Duolingo 登录态过期时的公开数据降级与首页 token 告警；每日自动同步可通过 `.env` 开启（示例 LaunchAgent 常驻 API，`caffeinate` 防止空转休眠）；新增 MyActivityLog 兼容接口、通用 workout 推送接口与 token 校验；抖音作品列表 xlsx 导入、CREATION 播放量 / 粉丝增量 / 白底黑边黑块主题、每日 `content/manage` Chrome 自动导出（23:30）已接入并实跑成功；小红书官方 xlsx 导入、与抖音合并的首页 CREATION 卡片及每日 Chrome 自动导出（23:45）已接入并实跑成功；Infuse macOS 历史数据库导入（101 条文件观看 + 1 条元数据旧记录）、豆瓣看过历史导入（415 部电影 / 31 部剧 / 680 集）、首页「当前 / 温度」顶层 tab（游戏与影音合并）、PSN 游戏卡片 / 年份卡 / 游戏列表、影音来源卡（Infuse / 豆瓣）、热力图与 2026 海报墙已接入；DSH Token 每小时同步接入 `dsh.tokens_daily`，首页 DSH 状态卡内嵌紧凑版本周折线图；LEARNING 已合并 Klomimory 词卡复习（读取插件 activityLog，旧 WORD REVIEW 卡片移除）；UPNEXT 改为飞书式 7 天时间网格（任务无时间时按渠道默认，当天列高亮），CALENDAR / SHORTCUTS 卡片已移除；首页默认隐藏步数；当前测试 **61 项通过**。
 - 未实现：Apple Health 睡眠 / 活动能量 / 静息心率、抖音开放平台 OAuth、当前总粉丝数（仅粉丝增量）、完整前端、其他设备推送、除 ingest 外的 API 鉴权；每日抖音自动导出需要 Chrome 一次性开启 Apple Events JavaScript。
 - 下一步与风险见 Vault 的 `negentropy-log-代码库状态.md`。

@@ -894,6 +894,106 @@ def _gaming_payload(
     }
 
 
+def _douban_watching_payload(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    day_range = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    values = {day: 0.0 for day in day_range}
+    day_media: dict[date, list[dict[str, Any]]] = {day: [] for day in day_range}
+    events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == "douban",
+            ActivityEvent.kind == "douban.watched",
+        )
+        .order_by(ActivityEvent.local_date, ActivityEvent.id)
+    ).all()
+    movies = 0
+    tv_episodes = 0
+    all_series: set[str] = set()
+    year_movies = 0
+    year_tv_episodes = 0
+    year_series: set[str] = set()
+    poster_wall: dict[str, str] = {}
+    for event in events:
+        details = event.details if isinstance(event.details, dict) else {}
+        media_type = str(details.get("media_type") or "movie")
+        series = str(details.get("series") or details.get("title") or event.title or "")
+        episodes = int(details.get("episodes") or 0)
+        if media_type == "movie":
+            movies += 1
+            if event.local_date.year == year:
+                year_movies += 1
+                poster_url = str(details.get("poster_url") or "").strip()
+                if poster_url:
+                    poster_wall.setdefault(event.title or "", poster_url)
+        else:
+            all_series.add(series)
+            tv_episodes += episodes
+            if event.local_date.year == year:
+                year_series.add(series)
+                year_tv_episodes += episodes
+        if event.local_date in values:
+            values[event.local_date] = 1.0
+            day_media[event.local_date].append(
+                {
+                    "title": event.title or "",
+                    "media_type": "episode" if media_type == "tv" else "movie",
+                    "series": series,
+                    "season": details.get("season"),
+                    "episode": None,
+                    "episodes": episodes if media_type == "tv" else None,
+                }
+            )
+    if not events:
+        return {"has_data": False, "key": "douban", "label": "豆瓣"}
+    total = len(events)
+    douban_days = [
+        {
+            "date": day.isoformat(),
+            "value": _number(values.get(day, 0.0)),
+            "active": values.get(day, 0.0) > 0,
+            "media": day_media.get(day, []),
+        }
+        for day in day_range
+    ]
+    poster_items = [
+        {"title": title, "poster_url": url}
+        for title, url in sorted(poster_wall.items())
+    ]
+    return {
+        "has_data": True,
+        "key": "douban",
+        "label": "豆瓣",
+        "total": total,
+        "movies": movies,
+        "tv_shows": len(all_series),
+        "episodes": tv_episodes,
+        "days": douban_days,
+        "poster_wall": poster_items,
+        "poster_wall_year": year,
+        "year_cards": [
+            {
+                "year": year,
+                "movies": year_movies,
+                "tv_shows": len(year_series),
+                "episodes": year_tv_episodes,
+                "poster_previews": poster_items[:3],
+                "poster_wall": poster_items,
+            }
+        ],
+    }
+
+
 def _watching_payload(
     session: Session,
     *,
@@ -971,7 +1071,7 @@ def _watching_payload(
             }
         )
     recent.reverse()
-    return {
+    base: dict[str, Any] = {
         "has_data": True,
         "total": len(events),
         "movies": movies,
@@ -1015,6 +1115,11 @@ def _watching_payload(
             }
         ],
     }
+    base["sources"] = [{"key": "infuse", "label": "Infuse", **base}]
+    douban = _douban_watching_payload(session, year=year, tz=tz)
+    if douban.get("has_data"):
+        base["sources"].append(douban)
+    return {**base}
 
 
 def _dsh_tokens_payload(

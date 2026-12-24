@@ -12,11 +12,13 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.connectors import (
     APPLE_HEALTH_SOURCE,
+    DOUBAN_SOURCE,
     DSH_SOURCE,
     DUOLINGO_SOURCE,
     LEETCODE_SOURCE,
     PSN_SOURCE,
     Connector,
+    DoubanConnector,
     DshUsageConnector,
     DuolingoConnector,
     LeetCodeCNConnector,
@@ -366,6 +368,29 @@ def sync_source(
             connector=active_connector,
             external_id="local",
             display_name="DSH",
+            triggered_by=triggered_by,
+            timezone_name=settings.timezone,
+            all_years=False,
+            fetched_at=fetched_at,
+        )
+        _maybe_export_obsidian_dashboard(session, settings)
+        return outcome
+
+    if source == DOUBAN_SOURCE:
+        if all_years:
+            raise SyncOptionError("all_years is only supported for leetcode")
+        user_id = (username or settings.douban_user_id or "").strip()
+        if not user_id:
+            raise SyncConfigError("DOUBAN_USER_ID is not configured")
+        active_connector = connector or DoubanConnector(
+            user_id,
+            cookie=settings.douban_cookie,
+        )
+        outcome = sync_connector(
+            session,
+            connector=active_connector,
+            external_id=user_id,
+            display_name="豆瓣",
             triggered_by=triggered_by,
             timezone_name=settings.timezone,
             all_years=False,

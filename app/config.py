@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     duolingo_timeout: float = Field(default=15.0, gt=0)
 
     psn_npsso: str | None = None
+    douban_user_id: str | None = None
+    douban_cookie: str | None = None
     trakt_client_id: str | None = None
     trakt_client_secret: str | None = None
 
@@ -48,6 +50,8 @@ class Settings(BaseSettings):
         "leetcode_cn_csrf_token",
         "duolingo_username",
         "psn_npsso",
+        "douban_user_id",
+        "douban_cookie",
         "trakt_client_id",
         "trakt_client_secret",
         "apple_health_ingest_token",

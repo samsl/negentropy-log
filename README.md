@@ -24,6 +24,7 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | **DSH (DeepSeek Harness)** | Daily token usage from local session logs (uncached input, output, cache read, cache write) | Reads session logs under `~/.dsh/sessions` | Hourly, inside the API process when session logs exist |
 | **Infuse (macOS history)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Local `com.firecore.media.meta.db` import | Manual / repeatable CLI import |
 | **PlayStation Network** | Trophy level / counts, total playtime, recent games, per-game playtime | NPSSO cookie; exchange once for a local refresh-token cache | Daily at 23:55 when configured and scheduler is enabled |
+| **Douban** | Watched movies and TV seasons with rating, tags, watched time, poster; a watched TV season counts all episodes | Public watched list from Douban numeric user ID; optional cookie for private lists | Daily at 23:40 when configured and scheduler is enabled |
 
 ## What it does
 
@@ -74,6 +75,9 @@ uv run python -m app.cli sync dsh
 # Optional: PlayStation trophy and playtime data
 # uv run python -m app.cli sync psn
 
+# Optional: Douban watched movies / TV
+# uv run python -m app.cli sync douban
+
 # Apple Health / Douyin / Xiaohongshu: import export files
 # uv run python -m app.cli import apple_health /path/to/export.zip
 # uv run python -m app.cli import douyin /path/to/作品列表导出.xlsx
@@ -104,6 +108,8 @@ All configuration lives in a local `.env` file; see `.env.example` for the templ
 | `DUOLINGO_JWT` | empty | Optional Duolingo JWT for historical daily XP and learning time |
 | `DUOLINGO_TIMEOUT` | `15` | Duolingo endpoint timeout in seconds |
 | `PSN_NPSSO` | empty | PSN NPSSO cookie; exchanged for a local refresh-token cache under `data/psn/` |
+| `DOUBAN_USER_ID` | empty | Douban numeric user ID for the public watched movies / TV list |
+| `DOUBAN_COOKIE` | empty | Optional Douban browser cookie for private watched lists |
 | `OBSIDIAN_DASHBOARD_PATH` | empty | Dashboard JSON output path; auto-export runs after a successful sync when set |
 | `APPLE_HEALTH_INGEST_TOKEN` | empty | Token for Apple Health / workout ingest; related endpoints are disabled when empty |
 | `SCHEDULER_ENABLED` | `false` | Whether the API process starts its in-process scheduler |
@@ -113,6 +119,8 @@ All configuration lives in a local `.env` file; see `.env.example` for the templ
 DSH tokens require no account configuration. The source reads `~/.dsh/sessions` for the current user and syncs hourly at minute 7 when the API process has its scheduler enabled and session logs exist. Token totals include cache reads and are not a DeepSeek bill.
 
 PSN requires only `PSN_NPSSO`. On first use, the importer exchanges it for a local refresh-token cache written with mode `600` under `data/psn/`; subsequent syncs reuse and refresh that cache. Read-only collection follows PlayStation's private endpoints, so API changes and terms-of-use risk apply. PSN exposes cumulative playtime and last-played dates, not historical daily sessions; the daily game heatmap starts tracking incremental playtime from the first snapshot (2026-12-24 here) and fills as future syncs run.
+
+Douban uses `DOUBAN_USER_ID` to read the public "看过" list through the mobile page API. Each TV season is one watch record; the importer fetches that season's episode count and counts all episodes as watched. Poster and episode counts are cached locally. If the list is private, add `DOUBAN_COOKIE`.
 
 ## Connecting each source
 
@@ -201,7 +209,7 @@ uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 
 The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. New Trakt sync is a separate connector.
 
-The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses `watching`: movie/TV counts, a year heatmap whose tooltips list what was watched, and a 2026 year card that previews three posters and expands the poster wall when clicked. The game section uses `gaming`: trophy totals, playtime, and last-played-year cards whose lists show covers, playtime, and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
+The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses `watching` and has separate **Infuse** and **Douban** source cards; each source has movie/TV counts, a year heatmap whose tooltips list what was watched, and a 2026 year card that previews three posters and expands the poster wall when clicked. The game section uses `gaming`: trophy totals, playtime, and last-played-year cards whose lists show covers, playtime, and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
 
 ### Obsidian dashboard
 
@@ -276,7 +284,7 @@ uv run ruff check app tests migrations
 uv run alembic check
 ```
 
-The current suite has **56 passing tests**. Connector tests use synthetic fixtures in `tests/fixtures/` and do not call real platforms.
+The current suite has **61 passing tests**. Connector tests use synthetic fixtures in `tests/fixtures/` and do not call real platforms.
 
 ## Known limitations
 

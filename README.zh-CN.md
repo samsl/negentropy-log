@@ -13,17 +13,32 @@
 
 ## 支持的数据源
 
-| 数据源 | 接入内容 | 获取方式 | 自动同步 |
-| --- | --- | --- | --- |
-| **LeetCode CN（力扣）** | 公开资料、通过题目数、提交数、每日提交日历、streak；可选登录态题目与提交明细 | 公开接口 + 可选登录 Cookie | API 进程每日同步 |
-| **Duolingo** | 公开资料、累计 XP、streak、课程；可选 JWT 历史每日 XP / 学习时长 | 公开接口 + 可选 JWT | API 进程每日同步 |
-| **Apple Health** | 每日步数、workout、运动时长、热量 | 历史 `export.zip` 导入；日常 workout 可走 MyActivityLog / 通用 ingest | 第三方 App 可推送到本机 API |
-| **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 创作者中心 `content/manage` 导出的「作品列表导出.xlsx」 | 可选：本地 Chrome 脚本每日导出 |
-| **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 创作服务平台「数据看板 → 内容分析」导出的「笔记列表明细表.xlsx」 | 可选：本地 Chrome 脚本每日导出 |
-| **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage（未缓存输入、输出、缓存读取、缓存写入） | 读取 `~/.dsh/sessions` 下的 session 日志 | API 进程每小时同步（存在 session 日志时才启用） |
-| **Infuse（macOS 历史）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 读取本机 `com.firecore.media.meta.db` | 手动 / 可重复 CLI 导入 |
-| **PlayStation Network** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | NPSSO Cookie；首次换取本机 refresh-token 缓存 | 配置且开启调度器后每日 23:55 |
-| **豆瓣** | 看过的电影和电视剧季；评分、标签、标记时间、海报；看过的电视剧季按全季集数计入 | 通过豆瓣数字用户 ID 读取公开「看过」列表；私密列表可加 Cookie | 仅冷启动导入，不自动同步 |
+| 数据源 | 接入内容 | 冷启动 / 历史 | 持续采集 | 默认定时 | 配置方式 |
+| --- | --- | --- | --- | --- | --- |
+| **LeetCode CN（力扣）** | 公开资料、通过题目数、提交数、每日提交日历、streak；可选登录态题目与提交明细 | 可选 `sync leetcode --all-years` 回填完整提交历史；登录态补充题目与提交明细 | 公开接口拉取 | API 进程每日 01:00 | `LEETCODE_CN_USERNAME`；可选 session + CSRF |
+| **Duolingo** | 公开资料、累计 XP、streak、课程；可选 JWT 历史每日 XP / 学习时长 | 配置 `DUOLINGO_JWT` 后拉取完整 `xp_summaries` 历史；不配置只有当前快照 | 公开接口拉取；有 JWT 时带历史 | API 进程每日 23:30 | `DUOLINGO_USERNAME`；可选 JWT |
+| **Apple Health** | 每日步数、workout、运动时长、热量 | 历史步数和 workout 需要导入 `export.zip` | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
+| **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage | 无；直接读取已有本地日志 | 本机 session 日志 | API 进程每小时第 7 分钟 | 本机 `~/.dsh/sessions`，无账号配置 |
+| **PSN（PlayStation Network）** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | 无；直接拉取账号累计数据 | PSN 非公开接口拉取 | API 进程每日 23:55 | `PSN_NPSSO`；本机 refresh-token 缓存 |
+| **豆瓣** | 看过的电影和电视剧季；评分、标签、标记时间、海报；电视剧季按全季集数计入 | 必须冷启动导入「看过」列表 | 设计上不再采集 | 不参与定时同步 | `DOUBAN_USER_ID`；可选 `DOUBAN_COOKIE` |
+| **Infuse（macOS 历史）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 必须从本地 `com.firecore.media.meta.db` 导入观看历史 | 可重复导入本机数据库 | 手动；可选 LaunchAgent 23:50 | 本机 Infuse 数据库路径 |
+| **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 历史 xlsx 导入 | 创作者中心导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:30 | Chrome 登录 + Apple Events JavaScript |
+| **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 历史 xlsx 导入 | 创作服务平台导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:45 | Chrome 登录 + Apple Events JavaScript |
+
+「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：豆瓣是影音冷启动底稿，Apple Health 的历史步数和 workout 需要 `export.zip`，Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
+
+**Trakt 尚未实现。** 影音预期路径是：豆瓣作为一次性冷启动底稿、Infuse 提供本机后续尾部记录、未来 Trakt 负责持续观看事件，并沿同一条合并路径进入。豆瓣和 Infuse 按观看日期合并，以豆瓣最后观看日期为边界，避免重复计数。
+
+## 接入方式
+
+- **拉取接口**：LeetCode、Duolingo、DSH、PSN。
+- **本机数据库导入**：Infuse。
+- **文件导入**：Apple Health `export.zip`、抖音 / 小红书 xlsx、豆瓣看过列表冷启动。
+- **HTTP 推送**：Apple Health workout 通过 MyActivityLog 或通用 ingest 接口进入。
+- **浏览器自动化**：macOS Chrome 脚本导出抖音 / 小红书 xlsx。
+- **影音合并**：豆瓣历史 + Infuse 尾部；未来 Trakt 预期进入同一路径。
+
+所有路径最终都汇聚到 `connector / importer → raw_record → normalizer → metric_point / activity_event`。冷启动只是数据进入时机不同，不是第二条入库路径。
 
 ## 它能做什么
 
@@ -32,22 +47,22 @@
 - **查询**：FastAPI 提供数据源状态、指标序列、区间汇总、事件时间线等接口。
 - **长期统计**：LeetCode / Duolingo 年度活跃、streak、年度总量；Apple Health 运动概览；抖音 / 小红书按发布日汇总的观看量热力图。
 - **Obsidian 看板**：学习/健康热力图、DSH Token 本周折线、抖音与小红书合并的 CREATION 发布日历、本周时间网格和今日待办。
-- **自动同步**：API 内置 APScheduler；抖音 / 小红书另提供 macOS Chrome 自动导出脚本。
+- **自动同步**：API 内置 APScheduler（LeetCode / Duolingo / DSH / PSN）；macOS LaunchAgent 可选常驻 API、Chrome 导出脚本和 Infuse 导入。
 
 ## 数据流
 
 ```text
-LeetCode / Duolingo / DSH ──> connector ──┐
-Apple Health export ───────> importer  ───┤
-Douyin / Xiaohongshu xlsx ─> importer  ───┼─> raw_record
-                                          │      ↓
-                                    normalizer
-                                          ↓
-                             metric_point / activity_event
-                                          ↓
-                         FastAPI / CLI / APScheduler
-                                          ↓
-                              dashboard JSON → Obsidian
+LeetCode / Duolingo / DSH / PSN ──> connectors ─┐
+Apple Health / Douyin / Xiaohongshu / Douban ──┤
+Infuse local database ───────────> importers ───┼─> raw_record
+                                                   ↓
+                                               normalizer
+                                                   ↓
+                                    metric_point / activity_event
+                                                   ↓
+                                      FastAPI / CLI / APScheduler
+                                                   ↓
+                                         dashboard JSON → Obsidian
 ```
 
 ## 快速开始
@@ -206,25 +221,50 @@ uv run python -m app.cli export obsidian
 
 当前 dashboard JSON 为 **v13**。`creation.sources[]` 同时包含抖音和小红书，两者在首页合并为一个 CREATION 卡片，用 tab 切换热力图；另外顶层还有 `health`、`watching`、`gaming`、`dsh_tokens` 和 `alerts[]`。看板前端目前与个人 Obsidian Vault 绑定，不在本仓库中；本仓库负责生成稳定的 JSON。
 
-## 自动同步
+## 每日定时同步
 
-- API 进程内置 APScheduler；设置 `SCHEDULER_ENABLED=true` 后启用。
-- LeetCode / Duolingo 按 `.env` 中的时间同步。
-- DSH Token 每小时第 7 分钟同步（需要存在 `~/.dsh/sessions`）。
-- PSN 在配置 `PSN_NPSSO` 后每天 23:55 同步。
-- 抖音 / 小红书需要本机 Chrome 自动导出时，可用 `deploy/launchd/` 下的示例 LaunchAgent；把 `__PROJECT_DIR__` 和 `__HOME__` 替换成绝对路径后放到 `~/Library/LaunchAgents/`。
+有两层自动化方式；两层都是可选的，不开启也可以用 CLI 手动执行。
+
+### API 进程内调度
+
+在 `.env` 中设置 `SCHEDULER_ENABLED=true`，并保持 API 进程运行（下面的 API LaunchAgent 会负责常驻）。API 启动时会创建 APScheduler，只注册已经配置好的数据源。
+
+| 任务 | 默认时间 | 何时注册 |
+| --- | --- | --- |
+| LeetCode CN | 每日 01:00 | 配置了 `LEETCODE_CN_USERNAME` |
+| Duolingo | 每日 23:30 | 配置了 `DUOLINGO_USERNAME` |
+| DSH Token | 每小时第 7 分钟 | 存在 `~/.dsh/sessions` |
+| PSN | 每日 23:55 | 配置了 `PSN_NPSSO` |
+
+LeetCode / Duolingo 的时间由 `LEETCODE_SYNC_HOUR` / `LEETCODE_SYNC_MINUTE` 和 `DUOLINGO_SYNC_HOUR` / `DUOLINGO_SYNC_MINUTE` 控制；PSN 固定 23:55，DSH 固定每小时第 7 分钟。豆瓣有意不参与定时同步；Apple Health 走推送。设置 `OBSIDIAN_DASHBOARD_PATH` 后，每次成功的 CLI 或定时同步都会自动导出看板 JSON。
+
+### macOS LaunchAgent
+
+使用 `deploy/launchd/` 下的示例来常驻 API、运行 Chrome 导出脚本，以及可选地导入 Infuse。把 `__PROJECT_DIR__` 和 `__HOME__` 替换成绝对路径后加载：
+
+```bash
+mkdir -p data/logs
+project_dir="$PWD"
+for name in api douyin xiaohongshu infuse; do
+  sed "s|__PROJECT_DIR__|$project_dir|g; s|__HOME__|$HOME|g" \
+    "deploy/launchd/com.negentropy-log.${name}.plist.example" \
+    > "$HOME/Library/LaunchAgents/com.negentropy-log.${name}.plist"
+  launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.negentropy-log.${name}.plist"
+done
+```
+
+- API agent 用 `caffeinate` 保持 uvicorn 常驻；进程内调度器依赖它持续运行。
+- 抖音 / 小红书 agent 分别在 23:30 / 23:45 运行，因此需要已登录的图形界面 Chrome，并开启「允许 Apple 事件中的 JavaScript」。
+- Infuse agent 可选，23:50 执行一次普通 CLI 导入，不是 API 进程内任务。
+- 如果任务已加载，先用 `launchctl bootout gui/$(id -u)/com.negentropy-log.<name>` 卸载，再重新加载。查看状态：`launchctl print gui/$(id -u)/com.negentropy-log.api`。
+- API / Infuse 日志在 `data/logs/`；Chrome 脚本日志在 `data/douyin/`、`data/xiaohongshu/`。
 
 示例文件：
 
 - `deploy/launchd/com.negentropy-log.api.plist.example`
 - `deploy/launchd/com.negentropy-log.douyin.plist.example`
 - `deploy/launchd/com.negentropy-log.xiaohongshu.plist.example`
-
-启动前请先创建日志目录：
-
-```bash
-mkdir -p data/logs
-```
+- `deploy/launchd/com.negentropy-log.infuse.plist.example`
 
 ## API 与安全
 

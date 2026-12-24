@@ -14,17 +14,32 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 
 ## Supported data sources
 
-| Source | Data | Connection | Auto sync |
-| --- | --- | --- | --- |
-| **LeetCode CN** | Public profile, solved count, submission counts, daily submission calendar, streak; optional login-based problem and submission details | Public endpoints + optional login cookie | Daily, inside the API process |
-| **Duolingo** | Public profile, total XP, streak, courses; optional JWT-based historical daily XP and learning time | Public endpoints + optional JWT | Daily, inside the API process |
-| **Apple Health** | Daily steps, workouts, workout duration, and energy | Historical `export.zip` import; optional MyActivityLog or generic workout ingest for new workouts | Third-party apps can push to the local API |
-| **Douyin** | Publish time, title, content type, review status, views, likes, follower gain, and other metrics | Official export from Creator Center: `content/manage` → `Export data` → `作品列表导出.xlsx` | Optional: daily export by a local Chrome script |
-| **Xiaohongshu** | Publish time, title, content type, views, impressions, likes, favorites, shares, follower gain, and other metrics | Official export from Creator Center: `Data dashboard → Content analysis → Export data` → `笔记列表明细表.xlsx` | Optional: daily export by a local Chrome script |
-| **DSH (DeepSeek Harness)** | Daily token usage from local session logs (uncached input, output, cache read, cache write) | Reads session logs under `~/.dsh/sessions` | Hourly, inside the API process when session logs exist |
-| **Infuse (macOS history)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Local `com.firecore.media.meta.db` import | Manual / repeatable CLI import |
-| **PlayStation Network** | Trophy level / counts, total playtime, recent games, per-game playtime | NPSSO cookie; exchange once for a local refresh-token cache | Daily at 23:55 when configured and scheduler is enabled |
-| **Douban** | Watched movies and TV seasons with rating, tags, watched time, poster; a watched TV season counts all episodes | Public watched list from Douban numeric user ID; optional cookie for private lists | Cold-start import only; no scheduled sync after that |
+| Source | Data | Cold start / history | Ongoing collection | Default schedule | Setup |
+| --- | --- | --- | --- | --- | --- |
+| **LeetCode CN** | Public profile, solved count, submission counts, daily submission calendar, streak; optional login-based problem and submission details | Optional full-history backfill with `sync leetcode --all-years`; login adds problem / submission details | Public API pull | In-process daily at 01:00 | `LEETCODE_CN_USERNAME`; optional session + CSRF |
+| **Duolingo** | Public profile, total XP, streak, courses; optional JWT-based historical daily XP and learning time | `DUOLINGO_JWT` fetches full `xp_summaries` history; without it only the current snapshot is available | Public API pull; JWT history when configured | In-process daily at 23:30 | `DUOLINGO_USERNAME`; optional JWT |
+| **Apple Health** | Daily steps, workouts, workout duration, and energy | Required for historical steps and workouts: import `export.zip` | MyActivityLog or generic workout push to the local API | Push-driven; no fixed schedule | `APPLE_HEALTH_INGEST_TOKEN`; app / client setup |
+| **DSH (DeepSeek Harness)** | Daily token usage from local session logs | None; existing local session logs are read directly | Local session logs | In-process hourly at minute 7 | Local `~/.dsh/sessions`; no account configuration |
+| **PSN (PlayStation Network)** | Trophy level / counts, total playtime, recent games, per-game playtime | None needed; account totals are fetched | Private PSN API pull | In-process daily at 23:55 | `PSN_NPSSO`; local refresh-token cache |
+| **Douban** | Watched movies and TV seasons with rating, tags, watched time, poster; a watched TV season counts all episodes | Required cold-start import of the watched list | None by design | Not scheduled | `DOUBAN_USER_ID`; optional `DOUBAN_COOKIE` |
+| **Infuse (macOS history)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Required local watch-history import from `com.firecore.media.meta.db` | Repeatable local DB import | Manual; optional LaunchAgent at 23:50 | Local Infuse database path |
+| **Douyin** | Publish time, title, content type, review status, views, likes, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:30 when installed | Chrome login + Apple Events JavaScript |
+| **Xiaohongshu** | Publish time, title, content type, views, impressions, likes, favorites, shares, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:45 when installed | Chrome login + Apple Events JavaScript |
+
+"Cold start" means data that cannot be rebuilt from a live endpoint and needs an initial import. Not every source needs one: Douban is the media seed, Apple Health needs `export.zip` for history, Infuse supplies local watch history, and LeetCode / Duolingo histories are optional backfills. LeetCode and Duolingo still need their normal credentials for ongoing collection.
+
+**Trakt is not implemented yet.** The intended media path is Douban as a one-time cold-start seed, Infuse for the local tail, and a future Trakt connector for ongoing watch events using the same merge path. Douban and Infuse history are merged by date, with Douban's latest watched date as the boundary, so the two sources do not double count.
+
+## Connection modes
+
+- **Pull connectors**: LeetCode, Duolingo, DSH, PSN.
+- **Local database import**: Infuse.
+- **File imports**: Apple Health `export.zip`, Douyin / Xiaohongshu xlsx, and Douban watched-list cold start.
+- **HTTP push**: Apple Health workouts through MyActivityLog or the generic ingest API.
+- **Browser automation**: macOS Chrome scripts for Douyin and Xiaohongshu xlsx exports.
+- **Media merge**: Douban history plus Infuse tail; future Trakt events are expected to join the same path.
+
+All paths converge on `connector / importer → raw_record → normalizer → metric_point / activity_event`. Cold start is a timing distinction, not a separate database path.
 
 ## What it does
 
@@ -33,22 +48,22 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 - **Query**: FastAPI endpoints for source status, metric series, range summaries, event timelines, and more.
 - **Long-term statistics**: LeetCode / Duolingo annual activity, streaks, and totals; Apple Health workout overviews; per-publish-date view heatmaps for Douyin and Xiaohongshu.
 - **Obsidian dashboard**: learning and health heatmaps, a weekly DSH token line chart, a merged Douyin/Xiaohongshu CREATION calendar, a weekly time grid, and today's tasks.
-- **Automation**: APScheduler inside the API process; optional macOS Chrome exporters for Douyin and Xiaohongshu.
+- **Automation**: APScheduler inside the API process for LeetCode / Duolingo / DSH / PSN; optional macOS LaunchAgents for the API, Chrome exporters, and Infuse.
 
 ## Data flow
 
 ```text
-LeetCode / Duolingo / DSH ──> connector ──┐
-Apple Health export ───────> importer  ───┤
-Douyin / Xiaohongshu xlsx ─> importer  ───┼─> raw_record
-                                          │      ↓
-                                    normalizer
-                                          ↓
-                             metric_point / activity_event
-                                          ↓
-                         FastAPI / CLI / APScheduler
-                                          ↓
-                              dashboard JSON → Obsidian
+LeetCode / Duolingo / DSH / PSN ──> connectors ─┐
+Apple Health / Douyin / Xiaohongshu / Douban ──┤
+Infuse local database ───────────> importers ───┼─> raw_record
+                                                   ↓
+                                               normalizer
+                                                   ↓
+                                    metric_point / activity_event
+                                                   ↓
+                                      FastAPI / CLI / APScheduler
+                                                   ↓
+                                         dashboard JSON → Obsidian
 ```
 
 ## Quick start
@@ -209,7 +224,7 @@ Import watched files and metadata-only watched entries (including deleted librar
 uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 ```
 
-The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. New Trakt sync is a separate connector.
+The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. The optional LaunchAgent `com.negentropy-log.infuse` runs the same import daily at 23:50. New Trakt sync is still a separate, not-yet-implemented connector.
 
 The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses merged `watching`: one Infuse summary with movie/TV/episode counts and total watch time, an all-time heatmap whose tooltips list what was watched, and year cards for every year with history (currently 2019, 2020, 2023, 2024, 2025, 2026), each showing watch hours and expanding that year's poster wall. Douban poster images require a Referer, so the homepage loads them through the local API endpoint `/api/v1/media/poster`; no poster files are stored in the Vault. The game section uses `gaming`: playtime, a PlayStation trophy-tier breakdown (platinum / gold / silver / bronze icons replacing the old total), and last-played-year cards showing playtime and trophies, whose lists show covers and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
 
@@ -223,24 +238,50 @@ uv run python -m app.cli export obsidian
 
 The dashboard JSON is currently **v13**. `creation.sources[]` contains both Douyin and Xiaohongshu; the homepage merges them into one CREATION card with a tabbed heatmap. The top level also contains `health`, `watching`, `gaming`, `dsh_tokens`, and `alerts[]`. The DataviewJS dashboard itself is currently tied to a private Obsidian Vault and is not included in this repository; this repository provides the export pipeline and a stable JSON contract.
 
-## Automatic sync
+## Daily scheduling
 
-- APScheduler runs inside the API process when `SCHEDULER_ENABLED=true`.
-- LeetCode and Duolingo use the times configured in `.env`.
-- DSH tokens sync hourly at minute 7 when `~/.dsh/sessions` exists.
-- For local Chrome auto-export, use the example LaunchAgents in `deploy/launchd/`. Replace `__PROJECT_DIR__` and `__HOME__` with absolute paths, then copy the files to `~/Library/LaunchAgents/`.
+There are two automation layers. Both are optional; manual CLI commands still work without either one.
+
+### In-process scheduler
+
+Set `SCHEDULER_ENABLED=true` and keep the API process running (the API LaunchAgent below does that). The scheduler is started by the FastAPI app and only registers jobs whose source is configured.
+
+| Job | Default time | Registered when |
+| --- | --- | --- |
+| LeetCode CN | 01:00 daily | `LEETCODE_CN_USERNAME` is set |
+| Duolingo | 23:30 daily | `DUOLINGO_USERNAME` is set |
+| DSH tokens | Every hour at minute 7 | `~/.dsh/sessions` exists |
+| PSN | 23:55 daily | `PSN_NPSSO` is set |
+
+LeetCode and Duolingo times come from `LEETCODE_SYNC_HOUR` / `LEETCODE_SYNC_MINUTE` and `DUOLINGO_SYNC_HOUR` / `DUOLINGO_SYNC_MINUTE`. PSN is fixed at 23:55 and DSH at minute 7. Douban is intentionally not scheduled; Apple Health uses push. When `OBSIDIAN_DASHBOARD_PATH` is set, every successful CLI or scheduled sync also writes the dashboard JSON.
+
+### macOS LaunchAgents
+
+Use the example files under `deploy/launchd/` for the API process, the Chrome exporters, and optionally Infuse. Replace `__PROJECT_DIR__` and `__HOME__` with absolute paths, then load them:
+
+```bash
+mkdir -p data/logs
+project_dir="$PWD"
+for name in api douyin xiaohongshu infuse; do
+  sed "s|__PROJECT_DIR__|$project_dir|g; s|__HOME__|$HOME|g" \
+    "deploy/launchd/com.negentropy-log.${name}.plist.example" \
+    > "$HOME/Library/LaunchAgents/com.negentropy-log.${name}.plist"
+  launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.negentropy-log.${name}.plist"
+done
+```
+
+- The API agent keeps uvicorn alive with `caffeinate`; it is required for the in-process scheduler.
+- Douyin and Xiaohongshu agents run at 23:30 and 23:45 and therefore require a logged-in GUI Chrome session with “Allow JavaScript from Apple Events” enabled.
+- The optional Infuse agent runs at 23:50. It is a normal CLI import, not an in-process scheduler job.
+- If a job is already loaded, use `launchctl bootout gui/$(id -u)/com.negentropy-log.<name>` before loading it again. Check status with `launchctl print gui/$(id -u)/com.negentropy-log.api`.
+- Logs go to `data/logs/` for the API and Infuse agents, and to `data/douyin/` / `data/xiaohongshu/` for the Chrome scripts.
 
 Example files:
 
 - `deploy/launchd/com.negentropy-log.api.plist.example`
 - `deploy/launchd/com.negentropy-log.douyin.plist.example`
 - `deploy/launchd/com.negentropy-log.xiaohongshu.plist.example`
-
-Create the log directory first:
-
-```bash
-mkdir -p data/logs
-```
+- `deploy/launchd/com.negentropy-log.infuse.plist.example`
 
 ## API and security
 
@@ -296,3 +337,4 @@ The current suite has **61 passing tests**. Connector tests use synthetic fixtur
 - Douyin only provides the follower gain found in the export, not current total followers. Views are grouped by upload date, not by the date views occurred. Xiaohongshu exports do not include note IDs.
 - DSH token counts are local session telemetry and are not a DeepSeek bill.
 - A complete frontend and API authentication beyond ingest/workout-compatible endpoints are not implemented.
+- The Trakt connector is not implemented yet; Douban remains the cold-start media seed and Infuse the local tail.

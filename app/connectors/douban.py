@@ -29,8 +29,6 @@ OPERATION = "douban_interests"
 EPISODES_CACHE = BASE_DIR / "data" / "douban" / "episodes_cache.json"
 DURATIONS_CACHE = BASE_DIR / "data" / "douban" / "durations_cache.json"
 INTERESTS_URL = "https://m.douban.com/rexxar/api/v2/user/{user_id}/interests"
-TV_URL = "https://m.douban.com/rexxar/api/v2/tv/{subject_id}"
-MOVIE_URL = "https://m.douban.com/rexxar/api/v2/movie/{subject_id}"
 ABSTRACT_URL = "https://movie.douban.com/j/subject_abstract?subject_id={subject_id}"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
@@ -195,20 +193,6 @@ class DoubanConnector:
             if key:
                 unique[key] = interest
         return list(unique.values())
-
-    def _tv_detail(self, client: httpx.Client, subject_id: str) -> tuple[int | None, int | None]:
-        try:
-            detail = self._get_json(client, TV_URL.format(subject_id=subject_id))
-        except ConnectorError:
-            return None, None
-        if not isinstance(detail, dict):
-            return None, None
-        count = detail.get("episodes_count")
-        try:
-            episodes = int(count) if count is not None else None
-        except (TypeError, ValueError):
-            episodes = None
-        return episodes, _duration_minutes(detail.get("durations"))
 
     def _abstract_detail(self, client: httpx.Client, subject_id: str) -> tuple[int | None, int | None]:
         try:

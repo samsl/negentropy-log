@@ -21,20 +21,21 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | **Apple Health** | Workouts, workout duration, and energy | Not required: MyActivityLog can upload existing HealthKit workouts (single, date range, or all). `export.zip` is optional and only useful for historical workouts / a raw archive | MyActivityLog or generic workout push to the local API | Push-driven; no fixed schedule | `APPLE_HEALTH_INGEST_TOKEN`; app / client setup |
 | **DSH (DeepSeek Harness)** | Daily token usage from local session logs | None; existing local session logs are read directly | Local session logs | In-process hourly at minute 7 | Local `~/.dsh/sessions`; no account configuration |
 | **PSN (PlayStation Network)** | Trophy level / counts, total playtime, recent games, per-game playtime | None needed; account totals are fetched | Private PSN API pull | In-process daily at 23:55 | `PSN_NPSSO`; local refresh-token cache |
-| **Douban** | Watched movies and TV seasons with rating, tags, watched time, poster; a watched TV season counts all episodes | Required cold-start import of the watched list | None by design | Not scheduled | `DOUBAN_USER_ID`; optional `DOUBAN_COOKIE` |
 | **Infuse (macOS history)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Required local watch-history import from `com.firecore.media.meta.db` | Repeatable local DB import | Manual; optional LaunchAgent at 23:50 | Local Infuse database path |
 | **Douyin** | Publish time, title, content type, review status, views, likes, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:30 when installed | Chrome login + Apple Events JavaScript |
 | **Xiaohongshu** | Publish time, title, content type, views, impressions, likes, favorites, shares, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:45 when installed | Chrome login + Apple Events JavaScript |
 
-"Cold start" means data that cannot be rebuilt from a live endpoint and needs an initial import. Not every source needs one: Douban is the media seed, Infuse supplies local watch history, and LeetCode / Duolingo histories are optional backfills. Apple Health workouts do not need a cold start if MyActivityLog is used; `export.zip` is optional for historical workout imports. LeetCode and Duolingo still need their normal credentials for ongoing collection.
+"Cold start" means data that cannot be rebuilt from a live endpoint and needs an initial import. Not every source needs one: Infuse supplies local watch history, and LeetCode / Duolingo histories are optional backfills. Apple Health workouts do not need a cold start if MyActivityLog is used; `export.zip` is optional for historical workout imports. LeetCode and Duolingo still need their normal credentials for ongoing collection.
 
-**Trakt is not implemented yet.** The intended media path is Douban as a one-time cold-start seed, Infuse for the local tail, and a future Trakt connector for ongoing watch events using the same merge path. Douban and Infuse history are merged by date, with Douban's latest watched date as the boundary, so the two sources do not double count.
+**Douban is not an ongoing media source.** It is only a one-time seed that imports earlier movie / TV history; it is intentionally not listed in the table above and not scheduled. The target media setup is Trakt as the primary source, the macOS Infuse database as backup, and Douban only as the cold-start seed. The Trakt connector is not implemented yet.
+
+**Trakt is not implemented yet.** The target media path is Trakt for ongoing watch events, Infuse as a local backup, and Douban only as a one-time cold-start seed. Douban and Infuse history are currently merged by date, with Douban's latest watched date as the boundary, so the two sources do not double count.
 
 ## Connection modes
 
 - **Pull connectors**: LeetCode, Duolingo, DSH, PSN.
 - **Local database import**: Infuse.
-- **File imports**: optional Apple Health `export.zip` for historical workouts, Douyin / Xiaohongshu xlsx, and Douban watched-list cold start.
+- **File imports**: optional Apple Health `export.zip` for historical workouts, Douyin / Xiaohongshu xlsx, and the separate Douban cold-start seed.
 - **HTTP push**: Apple Health workouts through MyActivityLog or the generic ingest API.
 - **Browser automation**: macOS Chrome scripts for Douyin and Xiaohongshu xlsx exports.
 - **Media merge**: Douban history plus Infuse tail; future Trakt events are expected to join the same path.

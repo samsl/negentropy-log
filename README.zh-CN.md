@@ -20,20 +20,21 @@
 | **Apple Health** | workout、运动时长、热量 | 无需冷启动：MyActivityLog 可上传已有 HealthKit workout（单条、日期范围或全部）。`export.zip` 是可选项，只用于历史 workout 导入 / 原始归档 | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
 | **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage | 无；直接读取已有本地日志 | 本机 session 日志 | API 进程每小时第 7 分钟 | 本机 `~/.dsh/sessions`，无账号配置 |
 | **PSN（PlayStation Network）** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | 无；直接拉取账号累计数据 | PSN 非公开接口拉取 | API 进程每日 23:55 | `PSN_NPSSO`；本机 refresh-token 缓存 |
-| **豆瓣** | 看过的电影和电视剧季；评分、标签、标记时间、海报；电视剧季按全季集数计入 | 必须冷启动导入「看过」列表 | 设计上不再采集 | 不参与定时同步 | `DOUBAN_USER_ID`；可选 `DOUBAN_COOKIE` |
 | **Infuse（macOS 历史）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 必须从本地 `com.firecore.media.meta.db` 导入观看历史 | 可重复导入本机数据库 | 手动；可选 LaunchAgent 23:50 | 本机 Infuse 数据库路径 |
 | **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 历史 xlsx 导入 | 创作者中心导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:30 | Chrome 登录 + Apple Events JavaScript |
 | **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 历史 xlsx 导入 | 创作服务平台导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:45 | Chrome 登录 + Apple Events JavaScript |
 
-「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：豆瓣是影音冷启动底稿，Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
+「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
 
-**Trakt 尚未实现。** 影音预期路径是：豆瓣作为一次性冷启动底稿、Infuse 提供本机后续尾部记录、未来 Trakt 负责持续观看事件，并沿同一条合并路径进入。豆瓣和 Infuse 按观看日期合并，以豆瓣最后观看日期为边界，避免重复计数。
+**豆瓣不是日常影音数据源。** 它只是一次性的历史导入底稿，用来补齐更早的电影 / 剧集记录；因此不列在上表中，也不参与定时同步。目标影音架构是 Trakt 作为主数据源、macOS Infuse 数据库作为 backup、豆瓣只做冷启动。Trakt connector 尚未实现。
+
+**Trakt 尚未实现。** 目标影音路径是 Trakt 负责持续观看事件、Infuse 作为本机 backup、豆瓣只做一次性冷启动底稿。当前先把豆瓣和 Infuse 按观看日期合并，以豆瓣最后观看日期为边界，避免重复计数。
 
 ## 接入方式
 
 - **拉取接口**：LeetCode、Duolingo、DSH、PSN。
 - **本机数据库导入**：Infuse。
-- **文件导入**：可选的 Apple Health `export.zip` 历史 workout 导入、抖音 / 小红书 xlsx、豆瓣看过列表冷启动。
+- **文件导入**：可选的 Apple Health `export.zip` 历史 workout 导入、抖音 / 小红书 xlsx，以及独立的豆瓣冷启动底稿。
 - **HTTP 推送**：Apple Health workout 通过 MyActivityLog 或通用 ingest 接口进入。
 - **浏览器自动化**：macOS Chrome 脚本导出抖音 / 小红书 xlsx。
 - **影音合并**：豆瓣历史 + Infuse 尾部；未来 Trakt 预期进入同一路径。

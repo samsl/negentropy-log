@@ -284,3 +284,9 @@
 - Apple Health 导入不再解析、入库或导出每日步数，只保留 workout 事件；`apple_health.steps_daily` 已从指标注册表和看板 health 数据移除。
 - `export.zip` 仍支持历史 workout 导入 / 原始归档，但已明确为可选；MyActivityLog 可上传现有 workout 历史并持续推送。
 - 旧的步数 MetricPoint 和 raw 记录没有自动删除；后续导入不会再生出新的步数记录。
+
+### 影音数据源说明调整
+
+- README 的数据源表移除豆瓣；豆瓣只在冷启动说明中出现，不再作为日常数据源展示。
+- 明确目标影音架构：Trakt 主数据源、macOS Infuse 数据库作为 backup、豆瓣仅一次性冷启动。
+- 当前 Trakt connector 仍未实现；代码暂时继续使用豆瓣底稿 + Infuse 尾部。

@@ -3,9 +3,8 @@ from __future__ import annotations
 import hashlib
 import math
 import zipfile
-from collections import defaultdict
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self
 from xml.sax import make_parser
@@ -17,7 +16,6 @@ from app.connectors.base import (
     ConnectorPullResult,
     ConnectorSchemaError,
     EventDraft,
-    MetricDraft,
     NormalizedDraft,
     RawEnvelope,
 )
@@ -26,7 +24,6 @@ SOURCE = "apple_health"
 SITE = ""
 CONNECTOR_VERSION = "apple-health/2"
 
-STEP_RECORD_TYPE = "HKQuantityTypeIdentifierStepCount"
 WORKOUT_TAG = "Workout"
 
 ACTIVITY_TYPE_ALIASES = {
@@ -103,10 +100,6 @@ def _parse_apple_datetime(value: str | None, tz: ZoneInfo, label: str) -> dateti
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=tz)
     return parsed.astimezone(UTC)
-
-
-def _is_iphone_source(source_name: str) -> bool:
-    return "iphone" in source_name.casefold()
 
 
 def _compact_activity(value: str) -> str:
@@ -248,13 +241,6 @@ class _AppleHealthHandler(ContentHandler):
         self.tz = tz
         self.root_tag: str | None = None
         self.export_date: str | None = None
-        self.step_totals: dict[date, dict[str, float]] = defaultdict(
-            lambda: defaultdict(float)
-        )
-        self.step_counts: dict[date, dict[str, int]] = defaultdict(
-            lambda: defaultdict(int)
-        )
-        self.step_records = 0
         self.workouts: list[dict[str, Any]] = []
         self._current_workout: dict[str, Any] | None = None
 
@@ -265,8 +251,6 @@ class _AppleHealthHandler(ContentHandler):
             value = attrs.get("value")
             if value:
                 self.export_date = value.strip()
-        elif name == "Record" and attrs.get("type") == STEP_RECORD_TYPE:
-            self._add_step(attrs)
         elif name == WORKOUT_TAG:
             self._start_workout(attrs)
         elif name == "WorkoutStatistics" and self._current_workout is not None:
@@ -276,21 +260,6 @@ class _AppleHealthHandler(ContentHandler):
         if name == WORKOUT_TAG and self._current_workout is not None:
             self.workouts.append(self._current_workout)
             self._current_workout = None
-
-    def _add_step(self, attrs: Any) -> None:
-        value = _parse_float(attrs.get("value"), "Record.value")
-        if value <= 0:
-            return
-        started_at = _parse_apple_datetime(
-            attrs.get("startDate"),
-            self.tz,
-            "Record.startDate",
-        )
-        local_date = started_at.astimezone(self.tz).date()
-        source_name = (attrs.get("sourceName") or "Unknown").strip() or "Unknown"
-        self.step_totals[local_date][source_name] += value
-        self.step_counts[local_date][source_name] += 1
-        self.step_records += 1
 
     def _start_workout(self, attrs: Any) -> None:
         started_at = _parse_apple_datetime(
@@ -436,20 +405,6 @@ def _shard_payload(
     source_name: str,
     source_sha256: str,
 ) -> dict[str, Any]:
-    step_sources = []
-    for day in sorted(handler.step_totals):
-        if day.strftime("%Y-%m") != month:
-            continue
-        entries = [
-            {
-                "name": name,
-                "value": round(handler.step_totals[day][name], 3),
-                "records": handler.step_counts[day][name],
-            }
-            for name in sorted(handler.step_totals[day])
-        ]
-        step_sources.append({"date": day.isoformat(), "sources": entries})
-
     workouts = []
     for workout in handler.workouts:
         started_at = datetime.fromisoformat(workout["started_at"])
@@ -466,104 +421,8 @@ def _shard_payload(
             "sha256": source_sha256,
             "export_date": handler.export_date,
         },
-        "step_sources": step_sources,
         "workouts": workouts,
     }
-
-
-def _normalize_steps(
-    payload: dict[str, Any],
-) -> list[MetricDraft]:
-    raw_steps = payload.get("step_sources")
-    if raw_steps is None:
-        return []
-    if not isinstance(raw_steps, list):
-        raise ConnectorSchemaError("apple_health.step_sources must be a list")
-
-    drafts: list[MetricDraft] = []
-    for item in raw_steps:
-        if not isinstance(item, dict):
-            raise ConnectorSchemaError("apple_health step day must be an object")
-        day_raw = item.get("date")
-        if not isinstance(day_raw, str):
-            raise ConnectorSchemaError("apple_health step day date is missing")
-        try:
-            local_date = date.fromisoformat(day_raw)
-        except ValueError as exc:
-            raise ConnectorSchemaError(
-                f"Invalid apple_health step date: {day_raw!r}"
-            ) from exc
-
-        source_items = item.get("sources")
-        if not isinstance(source_items, list) or not source_items:
-            raise ConnectorSchemaError(
-                f"apple_health step sources are missing for {day_raw}"
-            )
-        by_source: dict[str, dict[str, Any]] = {}
-        for source in source_items:
-            if not isinstance(source, dict):
-                raise ConnectorSchemaError("apple_health step source must be an object")
-            name = source.get("name")
-            if not isinstance(name, str) or not name:
-                raise ConnectorSchemaError("apple_health step source name is missing")
-            value = _parse_float(str(source.get("value")), "step value")
-            records = source.get("records")
-            if not isinstance(records, int) or isinstance(records, bool):
-                raise ConnectorSchemaError(
-                    f"apple_health step record count is invalid for {name}"
-                )
-            current = by_source.get(name)
-            if current is None:
-                by_source[name] = {"value": value, "records": records}
-            else:
-                current["value"] += value
-                current["records"] += records
-
-        iphone_sources = [
-            name for name in by_source if _is_iphone_source(name)
-        ]
-        if iphone_sources:
-            selected_sources = iphone_sources
-            fallback = False
-            policy = "iphone"
-        else:
-            selected_sources = [
-                min(
-                    by_source,
-                    key=lambda name: (-by_source[name]["value"], name),
-                )
-            ]
-            fallback = True
-            policy = "other_source"
-
-        selected_value = sum(
-            by_source[name]["value"] for name in selected_sources
-        )
-        drafts.append(
-            MetricDraft(
-                metric="apple_health.steps_daily",
-                local_date=local_date,
-                value=round(selected_value, 3),
-                details={
-                    "source_policy": "iphone_primary",
-                    "selection": policy,
-                    "fallback": fallback,
-                    "selected_sources": sorted(selected_sources),
-                    "selected_value": round(selected_value, 3),
-                    "record_count": sum(
-                        by_source[name]["records"] for name in selected_sources
-                    ),
-                    "by_source": {
-                        name: {
-                            "value": round(by_source[name]["value"], 3),
-                            "records": by_source[name]["records"],
-                        }
-                        for name in sorted(by_source)
-                    },
-                },
-            )
-        )
-    return drafts
 
 
 def _normalize_workouts(
@@ -645,7 +504,7 @@ def normalize_apple_health(
         raise ConnectorSchemaError(
             f"Unknown Apple Health operation: {operation!r}"
         )
-    return [*_normalize_steps(payload), *_normalize_workouts(payload, tz=tz)]
+    return _normalize_workouts(payload, tz=tz)
 
 
 class AppleHealthConnector:
@@ -680,12 +539,12 @@ class AppleHealthConnector:
             raise ValueError("fetched_at must be timezone-aware")
         sha256 = self._source_sha256 or _sha256_file(self.path)
         handler = _parse_export(self.path, self.tz)
-        if not handler.step_totals and not handler.workouts:
+        if not handler.workouts:
             raise ConnectorError(
-                "No supported Apple Health records found (steps / workouts)"
+                "No supported Apple Health workout records found"
             )
 
-        months = {day.strftime("%Y-%m") for day in handler.step_totals}
+        months = set()
         months.update(
             datetime.fromisoformat(workout["started_at"])
             .astimezone(handler.tz)
@@ -712,7 +571,6 @@ class AppleHealthConnector:
             "source_sha256": sha256,
             "export_date": handler.export_date,
             "months": len(envelopes),
-            "step_records": handler.step_records,
             "workouts": len(handler.workouts),
         }
         if self._archive_path:

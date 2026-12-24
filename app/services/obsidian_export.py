@@ -319,21 +319,6 @@ def _health_payload(
         start_date + timedelta(days=offset)
         for offset in range((end_date - start_date).days + 1)
     ]
-    steps = {day: 0.0 for day in day_range}
-    rows = session.execute(
-        select(MetricPoint.local_date, func.sum(MetricPoint.value))
-        .join(SourceAccount, SourceAccount.id == MetricPoint.account_id)
-        .where(
-            SourceAccount.source == APPLE_HEALTH_SOURCE,
-            MetricPoint.metric == "apple_health.steps_daily",
-            MetricPoint.local_date >= start_date,
-            MetricPoint.local_date <= end_date,
-        )
-        .group_by(MetricPoint.local_date)
-    ).all()
-    for day, value in rows:
-        steps[day] = steps.get(day, 0.0) + float(value or 0.0)
-
     workouts = session.scalars(
         select(ActivityEvent)
         .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
@@ -385,8 +370,6 @@ def _health_payload(
             }
         )
 
-    step_active_dates = {day for day, value in steps.items() if value > 0}
-    total_steps = sum(steps.values())
     total_workout_minutes = sum(workout_minutes.values())
     workout_minutes_items = [
         {
@@ -414,16 +397,6 @@ def _health_payload(
                 else 0
             ),
             "days": workout_minutes_items,
-        },
-        "steps": {
-            "unit": "步",
-            "active_days": len(step_active_dates),
-            "total": _number(total_steps),
-            "average": (
-                _minutes(total_steps / len(step_active_dates))
-                if step_active_dates
-                else 0
-            ),
         },
         "workouts": {
             "count": workout_count,
@@ -1238,7 +1211,5 @@ def export_obsidian_dashboard(
             "workout_days": dashboard["health"]["workouts"]["days"],
             "workout_minutes": dashboard["health"]["workouts"]["minutes"],
             "workouts": dashboard["health"]["workouts"]["count"],
-            "step_active_days": dashboard["health"]["steps"]["active_days"],
-            "steps": dashboard["health"]["steps"]["total"],
         },
     }

@@ -13,8 +13,8 @@ from app.connectors import (
     normalize_apple_health,
 )
 from app.connectors.apple_health import workout_external_key
-from app.connectors.base import ConnectorError, EventDraft, MetricDraft
-from app.models import ActivityEvent, MetricPoint, RawRecord, SourceAccount, SyncRun
+from app.connectors.base import ConnectorError, EventDraft
+from app.models import ActivityEvent, RawRecord, SourceAccount, SyncRun
 from app.services.apple_health_import import import_apple_health
 from tests.helpers import TZ
 
@@ -35,7 +35,7 @@ def _normalized(result) -> list:
     return drafts
 
 
-def test_connector_parses_steps_workouts_and_shards_by_month() -> None:
+def test_connector_parses_workouts_and_shards_by_month() -> None:
     with AppleHealthConnector(
         FIXTURE,
         timezone="Asia/Shanghai",
@@ -43,7 +43,6 @@ def test_connector_parses_steps_workouts_and_shards_by_month() -> None:
         result = connector.pull(fetched_at=FETCHED_AT)
 
     assert result.meta["months"] == 2
-    assert result.meta["step_records"] == 9
     assert result.meta["workouts"] == 3
     assert result.meta["export_date"] == "2026-12-21 14:00:00 +0800"
     assert [envelope.payload["shard"] for envelope in result.envelopes] == [
@@ -56,33 +55,6 @@ def test_connector_parses_steps_workouts_and_shards_by_month() -> None:
     )
 
     drafts = _normalized(result)
-    metrics = {
-        draft.local_date: draft
-        for draft in drafts
-        if isinstance(draft, MetricDraft)
-    }
-    assert {
-        day.isoformat(): draft.value
-        for day, draft in sorted(metrics.items())
-    } == {
-        "2026-11-30": 120.0,
-        "2026-12-17": 250.0,
-        "2026-12-18": 300.0,
-        "2026-12-19": 150.0,
-    }
-    assert metrics[datetime(2026, 12, 19, tzinfo=TZ).date()].details["selection"] == "iphone"
-    assert metrics[datetime(2026, 12, 19, tzinfo=TZ).date()].details["fallback"] is False
-    assert metrics[datetime(2026, 12, 19, tzinfo=TZ).date()].details["selected_sources"] == [
-        "Test iPhone"
-    ]
-    assert metrics[datetime(2026, 12, 18, tzinfo=TZ).date()].details["fallback"] is True
-    assert metrics[datetime(2026, 12, 18, tzinfo=TZ).date()].details["selected_sources"] == [
-        "Test Apple Watch"
-    ]
-    assert metrics[datetime(2026, 12, 17, tzinfo=TZ).date()].details["selected_sources"] == [
-        "StepsApp"
-    ]
-
     events = [draft for draft in drafts if isinstance(draft, EventDraft)]
     assert {event.title for event in events} == {"跑步", "步行", "徒步"}
     running = next(event for event in events if event.title == "跑步")
@@ -121,7 +93,7 @@ def test_import_archives_export_and_is_idempotent(session_factory, tmp_path) -> 
     assert first.status == "success"
     assert first.counts["envelopes"] == 2
     assert first.counts["raw_new"] == 2
-    assert first.counts["metrics_upserted"] == 4
+    assert first.counts["metrics_upserted"] == 0
     assert first.counts["events_upserted"] == 3
     assert first.counts["workouts"] == 3
     archive_path = Path(first.counts["archive_path"])
@@ -136,23 +108,10 @@ def test_import_archives_export_and_is_idempotent(session_factory, tmp_path) -> 
         assert account.external_id == "local"
         assert account.display_name == "Apple Health"
         assert session.scalar(select(func.count()).select_from(RawRecord)) == 2
-        assert session.scalar(select(func.count()).select_from(MetricPoint)) == 4
         assert session.scalar(select(func.count()).select_from(ActivityEvent)) == 3
         run = session.scalar(select(SyncRun))
         assert run.status == "success"
         assert run.triggered_by == "import"
-        points = session.scalars(
-            select(MetricPoint).order_by(MetricPoint.local_date)
-        ).all()
-        assert [(point.local_date.isoformat(), point.value) for point in points] == [
-            ("2026-11-30", 120.0),
-            ("2026-12-17", 250.0),
-            ("2026-12-18", 300.0),
-            ("2026-12-19", 150.0),
-        ]
-        assert points[0].metric == "apple_health.steps_daily"
-        assert points[0].unit == "steps"
-        assert points[-1].details["fallback"] is False
 
     with session_factory() as session:
         second = import_apple_health(
@@ -163,12 +122,11 @@ def test_import_archives_export_and_is_idempotent(session_factory, tmp_path) -> 
         )
 
     assert second.counts["raw_new"] == 0
-    assert second.counts["metrics_upserted"] == 4
+    assert second.counts["metrics_upserted"] == 0
     assert second.counts["events_upserted"] == 3
     assert Path(second.counts["archive_path"]) == archive_path
     with session_factory() as session:
         assert session.scalar(select(func.count()).select_from(RawRecord)) == 2
-        assert session.scalar(select(func.count()).select_from(MetricPoint)) == 4
         assert session.scalar(select(func.count()).select_from(ActivityEvent)) == 3
 
 
@@ -191,6 +149,6 @@ def test_export_without_supported_records_is_rejected(tmp_path) -> None:
     )
 
     with AppleHealthConnector(xml_path) as connector, pytest.raises(
-        ConnectorError, match="No supported Apple Health records"
+        ConnectorError, match="No supported Apple Health workout records"
     ):
         connector.pull(fetched_at=FETCHED_AT)

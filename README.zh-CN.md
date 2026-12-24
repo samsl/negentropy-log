@@ -17,7 +17,7 @@
 | --- | --- | --- | --- | --- | --- |
 | **LeetCode CN（力扣）** | 公开资料、通过题目数、提交数、每日提交日历、streak；可选登录态题目与提交明细 | 可选 `sync leetcode --all-years` 回填完整提交历史；登录态补充题目与提交明细 | 公开接口拉取 | API 进程每日 01:00 | `LEETCODE_CN_USERNAME`；可选 session + CSRF |
 | **Duolingo** | 公开资料、累计 XP、streak、课程；可选 JWT 历史每日 XP / 学习时长 | 配置 `DUOLINGO_JWT` 后拉取完整 `xp_summaries` 历史；不配置只有当前快照 | 公开接口拉取；有 JWT 时带历史 | API 进程每日 23:30 | `DUOLINGO_USERNAME`；可选 JWT |
-| **Apple Health** | 每日步数、workout、运动时长、热量 | 运动无需冷启动：MyActivityLog 可上传已有 HealthKit workout（单条、日期范围或全部）。`export.zip` 是可选项，只用于历史每日步数 / 原始归档 | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
+| **Apple Health** | workout、运动时长、热量 | 无需冷启动：MyActivityLog 可上传已有 HealthKit workout（单条、日期范围或全部）。`export.zip` 是可选项，只用于历史 workout 导入 / 原始归档 | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
 | **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage | 无；直接读取已有本地日志 | 本机 session 日志 | API 进程每小时第 7 分钟 | 本机 `~/.dsh/sessions`，无账号配置 |
 | **PSN（PlayStation Network）** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | 无；直接拉取账号累计数据 | PSN 非公开接口拉取 | API 进程每日 23:55 | `PSN_NPSSO`；本机 refresh-token 缓存 |
 | **豆瓣** | 看过的电影和电视剧季；评分、标签、标记时间、海报；电视剧季按全季集数计入 | 必须冷启动导入「看过」列表 | 设计上不再采集 | 不参与定时同步 | `DOUBAN_USER_ID`；可选 `DOUBAN_COOKIE` |
@@ -25,7 +25,7 @@
 | **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 历史 xlsx 导入 | 创作者中心导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:30 | Chrome 登录 + Apple Events JavaScript |
 | **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 历史 xlsx 导入 | 创作服务平台导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:45 | Chrome 登录 + Apple Events JavaScript |
 
-「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：豆瓣是影音冷启动底稿，Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于历史每日步数。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
+「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：豆瓣是影音冷启动底稿，Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
 
 **Trakt 尚未实现。** 影音预期路径是：豆瓣作为一次性冷启动底稿、Infuse 提供本机后续尾部记录、未来 Trakt 负责持续观看事件，并沿同一条合并路径进入。豆瓣和 Infuse 按观看日期合并，以豆瓣最后观看日期为边界，避免重复计数。
 
@@ -33,7 +33,7 @@
 
 - **拉取接口**：LeetCode、Duolingo、DSH、PSN。
 - **本机数据库导入**：Infuse。
-- **文件导入**：Apple Health `export.zip`、抖音 / 小红书 xlsx、豆瓣看过列表冷启动。
+- **文件导入**：可选的 Apple Health `export.zip` 历史 workout 导入、抖音 / 小红书 xlsx、豆瓣看过列表冷启动。
 - **HTTP 推送**：Apple Health workout 通过 MyActivityLog 或通用 ingest 接口进入。
 - **浏览器自动化**：macOS Chrome 脚本导出抖音 / 小红书 xlsx。
 - **影音合并**：豆瓣历史 + Infuse 尾部；未来 Trakt 预期进入同一路径。
@@ -93,7 +93,7 @@ uv run python -m app.cli sync dsh
 # uv run python -m app.cli sync douban
 
 # Apple Health / 抖音 / 小红书：可选的文件导入
-# Apple Health workout 也可以直接用 MyActivityLog 推送 / 回填。
+# Apple Health workout 可以直接用 MyActivityLog 推送 / 回填。
 # uv run python -m app.cli import apple_health /path/to/export.zip
 # uv run python -m app.cli import douyin /path/to/作品列表导出.xlsx
 # uv run python -m app.cli import xiaohongshu /path/to/笔记列表明细表.xlsx
@@ -163,13 +163,13 @@ uv run python -m app.cli sync duolingo
 
 ### Apple Health
 
-从 iPhone「健康」App 导出 `export.zip`，然后导入：
+可选的历史 workout 导入：从 iPhone「健康」App 导出 `export.zip`，然后导入：
 
 ```bash
 uv run python -m app.cli import apple_health /path/to/export.zip
 ```
 
-历史导出会流式解析并归档到 `data/apple_health/imports/`。日常 workout 可以通过 MyActivityLog 免费 App 推送到本机 API：设置 `APPLE_HEALTH_INGEST_TOKEN`，在 App 中填写 Mac 地址和 Token；接口为 `POST /api/v1/workouts`。步数目前仍需要 `export.zip` 导入。
+MyActivityLog 会读取 Apple Health 中已有的 workout，并可以上传单条、某个日期范围或全部 workout。本机接口同时接受单条和批量，所以 workout 历史不需要冷启动：设置 `APPLE_HEALTH_INGEST_TOKEN`，在 App 中填写 Mac 地址和 Token，调用 `POST /api/v1/workouts`。`export.zip` 仍可选用于历史 workout 导入或保留原始归档，不是日常必需。`export.zip` 导入会流式解析并归档到 `data/apple_health/imports/`。每日步数不再采集。
 
 ### 抖音
 
@@ -316,7 +316,7 @@ uv run alembic check
 ## 已知限制
 
 - LeetCode / Duolingo 使用的是非官方接口，页面或字段可能变化；JWT / 登录态过期后需要更新。
-- Apple Health 目前只接入每日步数与 workout；睡眠、活动能量、静息心率等尚未接入。
+- Apple Health 只采集 workout；每日步数、睡眠、活动能量、静息心率等尚未接入。
 - 抖音 / 小红书没有开放平台 OAuth，自动同步依赖官方导出的 xlsx；Chrome 自动脚本仅支持 macOS，且依赖已登录的 Chrome 和 Apple Events JavaScript。
 - 抖音只有作品导出里的「粉丝增量」，没有当前总粉丝数；播放量按上传日汇总，不是按日新增播放。小红书官方导出没有笔记 ID。
 - DSH Token 是本机 session 统计，不代表 DeepSeek 账单。

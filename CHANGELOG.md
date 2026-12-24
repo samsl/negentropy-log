@@ -278,3 +278,9 @@
 - 明确 workout 不需要冷启动：MyActivityLog 可以读取并上传已有 HealthKit workout（单条、日期范围或全部），接口接受批量。
 - `export.zip` 标记为可选，仅用于历史每日步数 / 原始导出归档；首页不显示步数时可以不导入。
 - 当前数据库中的历史数据仍保留：workout 来自 `export.zip` 与 MyActivityLog 两侧，步数仅有 `export.zip` 导入路径。
+
+### Apple Health 改为 workout-only
+
+- Apple Health 导入不再解析、入库或导出每日步数，只保留 workout 事件；`apple_health.steps_daily` 已从指标注册表和看板 health 数据移除。
+- `export.zip` 仍支持历史 workout 导入 / 原始归档，但已明确为可选；MyActivityLog 可上传现有 workout 历史并持续推送。
+- 旧的步数 MetricPoint 和 raw 记录没有自动删除；后续导入不会再生出新的步数记录。

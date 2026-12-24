@@ -14,7 +14,7 @@
 
 - `app/connectors/leetcode_cn.py`：力扣 CN 的两个公开 GraphQL 路径、可选登录态 history 查询、原始信封、规范化纯函数。
 - `app/connectors/duolingo.py`：Duolingo 公开资料 + JWT xp_summaries 历史接口、原始信封、规范化纯函数。
-- `app/connectors/apple_health.py`：Apple Health `export.zip` / `export.xml` 流式解析；每日步数来源选择与 workout 事件的规范化。
+- `app/connectors/apple_health.py`：Apple Health `export.zip` / `export.xml` 的 workout 解析与规范化（不再采集每日步数）。
 - `app/connectors/douyin.py`：抖音创作者中心「作品列表导出.xlsx」解析；`douyin.video_published` 事件规范化。
 - `app/connectors/xiaohongshu.py`：小红书创作服务平台「笔记列表明细表.xlsx」解析；`xiaohongshu.note_published` 事件规范化。
 - `app/connectors/dsh.py`：读取本机 `~/.dsh/sessions/**/session.v*.jsonl.zstd`，按日期汇总 DSH assistant token usage，输出 `dsh.tokens_daily`。
@@ -28,7 +28,7 @@
 - `app/services/apple_health_import.py`：原始 `export.zip` 归档、按月 raw 分片，以及 Apple Health 导入编排。
 - `app/services/derived.py`：派生指标；无 JWT 历史时由 total XP 快照推导 `duolingo.xp_daily`，不覆盖权威历史。
 - `app/services/duolingo_report.py`：Duolingo 年度打卡统计（活跃天数、XP、时长、连续天数、月度明细）。
-- `app/services/obsidian_export.py`：把 LeetCode / Duolingo 学习数据、Apple Health 运动 / 步数汇总、抖音 / 小红书发布数据与 DSH 本周 Token 消耗导出成 Obsidian 首页看板 JSON（v13，学习在 `sources[]`，健康在顶层 `health`，`health.heatmap` 为运动分钟数，`days[].workouts` 为运动类型 / 时间 / 热量明细，`workouts.average_energy_kcal` 为平均每次运动热量，顶层 `creation.sources[]` 同时保存抖音和小红书两个来源（播放 / 粉丝增量 / 观看 / 点赞 / 收藏 / 涨粉 / 每天观看量和作品或笔记明细），顶层 `watching` 是合并后的影音数据：以豆瓣为冷启动底稿，追加日期晚于豆瓣最后观看日的 Infuse 记录；保存电影 / 电视剧 / 剧集数量、总观看时长、按天观看内容、各年份卡（含观看时长）/ 海报墙数据，顶层 `gaming` 保存 PSN 奖杯分档 / 时长 / 最近游玩、按最近游玩年份且含年度时长 / 奖杯的游戏列表，顶层 `dsh_tokens` 保存本周 Token 折线数据，顶层 `alerts[]` 保存 token 过期告警）。
+- `app/services/obsidian_export.py`：把 LeetCode / Duolingo 学习数据、Apple Health 运动汇总、抖音 / 小红书发布数据与 DSH 本周 Token 消耗导出成 Obsidian 首页看板 JSON（v13，学习在 `sources[]`，健康在顶层 `health`，`health.heatmap` 为运动分钟数，`days[].workouts` 为运动类型 / 时间 / 热量明细，`workouts.average_energy_kcal` 为平均每次运动热量，顶层 `creation.sources[]` 同时保存抖音和小红书两个来源（播放 / 粉丝增量 / 观看 / 点赞 / 收藏 / 涨粉 / 每天观看量和作品或笔记明细），顶层 `watching` 是合并后的影音数据：以豆瓣为冷启动底稿，追加日期晚于豆瓣最后观看日的 Infuse 记录；保存电影 / 电视剧 / 剧集数量、总观看时长、按天观看内容、各年份卡（含观看时长）/ 海报墙数据，顶层 `gaming` 保存 PSN 奖杯分档 / 时长 / 最近游玩、按最近游玩年份且含年度时长 / 奖杯的游戏列表，顶层 `dsh_tokens` 保存本周 Token 折线数据，顶层 `alerts[]` 保存 token 过期告警）。
 - `app/services/apple_health_push.py`：Apple Health workout 推送的入库编排；支持单个 / 批量，构建 raw 信封后复用 `sync_connector`，成功后刷新看板。
 - `app/services/douyin_import.py`：抖音 xlsx 归档、解析与导入编排；导入成功后自动刷新看板。
 - `app/services/xiaohongshu_import.py`：小红书 xlsx 归档、解析与导入编排。
@@ -51,7 +51,7 @@
 1. **力扣 CN**：公开数据用 `/graphql/` 查资料、题目进度、提交统计，`/graphql/noj-go/` 查提交日历、最近通过、语言统计；两个端点不要混用。若配置 `LEETCODE_CN_SESSION` + `LEETCODE_CN_CSRF_TOKEN`，再通过 `/graphql/` 拉已解题列表（含难度）与提交明细，用于每日题名 / 难度。`--all-years` 会回填历年提交明细。
 2. **Duolingo 公开资料 + 可选登录态历史**：公开资料用 `GET https://www.duolingo.com/2017-06-30/users?username=<name>`（不要传 `fields`，实测会返回空对象）；若 `.env` 配置了 `DUOLINGO_JWT`，再请求 `/2017-06-30/users/{id}/xp_summaries` 拉全历史每日 XP（`xp_summaries` 是权威数据）。
 3. **不保存登录态 / cookie 到仓库或日志**；Cookie / JWT 只从 `.env` 读取并作为请求凭证使用。力扣 session 或 Duolingo JWT 失效时，连接器捕获 `ConnectorAuthError`，继续采集公开数据，并在 `meta.auth_status=expired`、`meta.auth_error` 中保留原因；不能伪装成历史明细已更新。新同步成功后 `auth_status` 会恢复为 `ok`。首页会从看板 `alerts[]` 显示更新 token 提示；只有公开数据也失败时才让同步失败。
-4. **Apple Health**：workout 可直接由 MyActivityLog App 读取并上传（单条 / 日期范围 / 全部，接口接受批量），不算冷启动；`export.zip` 人工导入是可选的，主要保留历史每日步数 / 原始归档。日常 workout 也可用通用 workout ingest。workout 的统一外部键按 `normalized activity_type + 开始时间 + 结束时间` 的 SHA-256 生成（`workout_external_key`），XML 历史、通用推送和 MyActivityLog 共用；推送时会按同类型 + ±5 秒容差匹配已有事件并用 `external_key_override` 复用旧 key（覆盖 App / XML 的 1 秒级时间差）；`hiit` 等别名要映射到 HealthKit 类型；UUID 保存在 `details.source_uuid`。页面当前只展示 workout，步数数据仍入库但不在首页显示；用 SAX 流式读取，不把整棵 XML 树放进内存。原始导出归档在 `data/apple_health/imports/`。每日步数优先 iPhone，当天没有 iPhone 时只取记录最多的其他来源，不跨设备相加；workout 全量存事件并保留来源，能量 / 距离同时支持 Workout 属性和 WorkoutStatistics；暂不处理睡眠 / 活动能量 / 静息心率。
+4. **Apple Health**：workout 可直接由 MyActivityLog App 读取并上传（单条 / 日期范围 / 全部，接口接受批量），不算冷启动；`export.zip` 人工导入是可选的，只保留历史 workout / 原始归档。日常 workout 也可用通用 workout ingest。workout 的统一外部键按 `normalized activity_type + 开始时间 + 结束时间` 的 SHA-256 生成（`workout_external_key`），XML 历史、通用推送和 MyActivityLog 共用；推送时会按同类型 + ±5 秒容差匹配已有事件并用 `external_key_override` 复用旧 key（覆盖 App / XML 的 1 秒级时间差）；`hiit` 等别名要映射到 HealthKit 类型；UUID 保存在 `details.source_uuid`。只采集 workout，步数不再采集；用 SAX 流式读取，不把整棵 XML 树放进内存。原始导出归档在 `data/apple_health/imports/`。workout 全量存事件并保留来源，能量 / 距离同时支持 Workout 属性和 WorkoutStatistics；暂不处理步数、睡眠 / 活动能量 / 静息心率。
 5. **指标口径**：`leetcode.solved_total`（唯一通过题目数，gauge）与 `leetcode.accepted_submissions_total` / `leetcode.total_submissions_total`（提交次数，gauge）不可混用；`leetcode.daily_submissions` 是 flow。Duolingo 的 `duolingo.xp_daily` 有 JWT 历史时来自 `xp_summaries`（`details.derived=false`），无历史时才由 `total_xp` 快照推导（`details.derived=true`）；推导值不能覆盖权威值。
 6. **日期**：时间点用 UTC，按天统计用 `local_date`（`TIMEZONE`，默认 `Asia/Shanghai`）；SQLite 没有原生时区类型，应用层保证 UTC。
 7. **幂等**：依赖唯一约束 + UPSERT；raw 在规范化之前提交，解析失败可重放；不要再写一套独立入库逻辑。
@@ -89,7 +89,7 @@ uv run alembic check
 
 - P0 / P1 已实现（LeetCode CN 竖切片），并已接入 Duolingo 公开资料与 JWT 历史（`xp_summaries`），支持年度打卡统计。
 - 已接入 LeetCode 登录态历史：已解题列表（难度）、当前年通过提交明细（题目 / 难度）；首页 LEARNING 卡片用 icon tab 切换热力图，顶部常驻 LeetCode / Duolingo / Klomimory 总览；LeetCode 悬停展示题目与难度，Duolingo 只展示日期和学习时间。
-- 已实现 Apple Health 导入第一批：每日步数（iPhone 优先 + 来源兜底）与 workout 事件；原始导出归档、按月 raw 分片、幂等导入与测试。已用真实导出验证导入与归档；首页已新增独立 HEALTH 卡片（红色运动时长热力图 + 运动 / 步数概览；悬停逐条显示运动类型 / 开始时间 / 时长 / 卡路里），学习卡片边框随 tab 切换品牌色，DSH WEB 卡片使用 DeepSeek logo 与品牌蓝；睡眠 / 活动能量 / 静息心率未做。
-- 已实现 LeetCode / Duolingo 登录态过期时的公开数据降级与首页 token 告警；每日自动同步可通过 `.env` 开启（示例 LaunchAgent 常驻 API，`caffeinate` 防止空转休眠）；新增 MyActivityLog 兼容接口、通用 workout 推送接口与 token 校验；抖音作品列表 xlsx 导入、CREATION 播放量 / 粉丝增量 / 白底黑边黑块主题、每日 `content/manage` Chrome 自动导出（23:30）已接入并实跑成功；小红书官方 xlsx 导入、与抖音合并的首页 CREATION 卡片及每日 Chrome 自动导出（23:45）已接入并实跑成功；Infuse macOS 历史数据库导入（101 条文件观看 + 1 条元数据旧记录）、豆瓣看过历史导入（415 部电影 / 31 部剧 / 680 集）、首页「当前 / 温度」顶层 tab（游戏与影音合并）、PSN 游戏卡片 / 年份卡 / 游戏列表（奖杯分档图标替代总奖杯数，游戏热力图已移除）、合并影音（豆瓣冷启动 + Infuse 尾部）、全部年份卡 / 海报墙已接入；DSH Token 每小时同步接入 `dsh.tokens_daily`，首页 DSH 状态卡内嵌紧凑版本周折线图；LEARNING 已合并 Klomimory 词卡复习（读取插件 activityLog，旧 WORD REVIEW 卡片移除）；UPNEXT 改为飞书式 7 天时间网格（任务无时间时按渠道默认，当天列高亮），CALENDAR / SHORTCUTS 卡片已移除；首页默认隐藏步数；当前测试 **61 项通过**。
+- 已实现 Apple Health 的 workout 事件导入；原始导出归档、按月 raw 分片、幂等导入与测试。已用真实导出验证导入与归档；首页 HEALTH 卡片展示红色运动时长热力图与 workout 概览；悬停逐条显示运动类型 / 开始时间 / 时长 / 卡路里，学习卡片边框随 tab 切换品牌色，DSH WEB 卡片使用 DeepSeek logo 与品牌蓝；睡眠 / 活动能量 / 静息心率未做。
+- 已实现 LeetCode / Duolingo 登录态过期时的公开数据降级与首页 token 告警；每日自动同步可通过 `.env` 开启（示例 LaunchAgent 常驻 API，`caffeinate` 防止空转休眠）；新增 MyActivityLog 兼容接口、通用 workout 推送接口与 token 校验；抖音作品列表 xlsx 导入、CREATION 播放量 / 粉丝增量 / 白底黑边黑块主题、每日 `content/manage` Chrome 自动导出（23:30）已接入并实跑成功；小红书官方 xlsx 导入、与抖音合并的首页 CREATION 卡片及每日 Chrome 自动导出（23:45）已接入并实跑成功；Infuse macOS 历史数据库导入（101 条文件观看 + 1 条元数据旧记录）、豆瓣看过历史导入（415 部电影 / 31 部剧 / 680 集）、首页「当前 / 温度」顶层 tab（游戏与影音合并）、PSN 游戏卡片 / 年份卡 / 游戏列表（奖杯分档图标替代总奖杯数，游戏热力图已移除）、合并影音（豆瓣冷启动 + Infuse 尾部）、全部年份卡 / 海报墙已接入；DSH Token 每小时同步接入 `dsh.tokens_daily`，首页 DSH 状态卡内嵌紧凑版本周折线图；LEARNING 已合并 Klomimory 词卡复习（读取插件 activityLog，旧 WORD REVIEW 卡片移除）；UPNEXT 改为飞书式 7 天时间网格（任务无时间时按渠道默认，当天列高亮），CALENDAR / SHORTCUTS 卡片已移除；步数不再采集；当前测试 **61 项通过**。
 - 未实现：Apple Health 睡眠 / 活动能量 / 静息心率、抖音开放平台 OAuth、当前总粉丝数（仅粉丝增量）、完整前端、其他设备推送、除 ingest 外的 API 鉴权；每日抖音自动导出需要 Chrome 一次性开启 Apple Events JavaScript。
 - 下一步与风险见 Vault 的 `negentropy-log-代码库状态.md`。

@@ -142,30 +142,6 @@ def _seed_metrics(session) -> None:
                 unit="XP",
                 details={},
             ),
-            MetricPoint(
-                account_id=apple_health.id,
-                metric="apple_health.steps_daily",
-                local_date=date(2026, 1, 1),
-                value=1000.0,
-                unit="steps",
-                details={"active": True},
-            ),
-            MetricPoint(
-                account_id=apple_health.id,
-                metric="apple_health.steps_daily",
-                local_date=date(2026, 1, 2),
-                value=2000.0,
-                unit="steps",
-                details={"active": True},
-            ),
-            MetricPoint(
-                account_id=apple_health.id,
-                metric="apple_health.steps_daily",
-                local_date=date(2026, 1, 3),
-                value=3000.0,
-                unit="steps",
-                details={"active": True},
-            ),
             ActivityEvent(
                 account_id=apple_health.id,
                 kind="apple_health.workout",
@@ -334,12 +310,6 @@ def test_build_dashboard_contains_both_sources(session_factory) -> None:
         "workouts": [],
     }
 
-    assert health["steps"] == {
-        "unit": "步",
-        "active_days": 3,
-        "total": 6000,
-        "average": 2000,
-    }
     assert health["workouts"] == {
         "count": 3,
         "days": 2,
@@ -752,8 +722,6 @@ def test_export_writes_json_atomically(session_factory, tmp_path) -> None:
         "workout_days": 2,
         "workout_minutes": 65,
         "workouts": 3,
-        "step_active_days": 3,
-        "steps": 6000,
     }
     payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["year"] == 2026

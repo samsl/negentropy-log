@@ -105,17 +105,6 @@ METRICS: dict[str, MetricDef] = {
             "来自本机 DSH session 事件流的每日 Token 合计，包含未缓存输入、输出、缓存读取和缓存写入。"
         ),
     ),
-    "apple_health.steps_daily": MetricDef(
-        name="apple_health.steps_daily",
-        label="Apple Health 每日步数",
-        unit="steps",
-        aggregation="flow",
-        source="apple_health",
-        description=(
-            "从 Apple Health export.xml 汇总的每日步数。优先使用 iPhone 步数样本；"
-            "当天没有 iPhone 来源时，选择当日记录最多的其他来源，避免跨设备叠加。"
-        ),
-    ),
     "duolingo.xp_daily": MetricDef(
         name="duolingo.xp_daily",
         label="多邻国每日 XP（推导）",

@@ -65,7 +65,6 @@ def test_health_and_meta(client) -> None:
         "duolingo.total_xp",
         "duolingo.current_streak",
         "duolingo.xp_daily",
-        "apple_health.steps_daily",
         "dsh.tokens_daily",
         "psn.games_played",
         "psn.playtime_minutes",

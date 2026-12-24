@@ -1103,6 +1103,16 @@ def _source_payload(
         day_items.append(item)
 
     lifetime = _lifetime_stats(session, config)
+    year_solved = None
+    if config.include_problems:
+        year_solved = len(
+            {
+                str(item.get("title_slug") or item.get("title") or "")
+                for items in problems_by_date.values()
+                for item in items
+                if item.get("title_slug") or item.get("title")
+            }
+        )
     if config.daily_mode == "session_minutes" and not lifetime:
         lifetime = [
             {
@@ -1129,6 +1139,7 @@ def _source_payload(
             else _number(sum(days.values()))
         ),
         "lifetime": lifetime,
+        "year_solved": year_solved,
         "days": day_items,
     }
     if config.include_difficulty:

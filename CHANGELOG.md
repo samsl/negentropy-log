@@ -304,3 +304,10 @@
 - 数据源表将 Trakt 与 Infuse 合并为一个 **Infuse** 行：看板标签仍是 Infuse，底层持续跟踪由 Trakt 负责，Infuse macOS 数据库作为 backup。
 - 明确新用户路径：如果之前没有 Trakt / Infuse 历史，可一次性导入豆瓣「看过」作为冷启动 seed。
 - 接入章节合并为 `Infuse` 一节，保留 Trakt 授权、豆瓣 seed、Infuse backup 的操作步骤。
+
+### 学习历史回填与常驻摘要
+
+- 回填 LeetCode 历史（当前 active years 2020 / 2021 / 2026；累计通过 418 题、累计提交 734 次）和 Duolingo 全历史每日 XP（2024-04-02 起，累计学习 15,262 分钟）。
+- LeetCode source 新增 `year_solved`（2026 年去重通过 202 题）；学习摘要卡优先显示今年和累计，提交数移到底部补充。
+- 修复 LeetCode / Duolingo 在本机异常 `NO_PROXY` 环境下请求失败（绕过环境代理配置）。
+- 摘要中当前连续改为小号 meta，Klomimory 也补上累计复习数据。

@@ -46,7 +46,7 @@
 - **采集到入库**：连接器 / 导入器 → `raw_record` → 规范化 → `metric_point` / `activity_event`。
 - **幂等**：唯一约束 + UPSERT；重复同步不会产生重复记录；原始数据可重放。
 - **查询**：FastAPI 提供数据源状态、指标序列、区间汇总、事件时间线等接口。
-- **长期统计**：LeetCode / Duolingo 年度活跃、streak、年度总量；Apple Health 运动概览；抖音 / 小红书按发布日汇总的观看量热力图。
+- **长期统计**：LeetCode / Duolingo 年度活跃、streak、年度总量；学习常驻摘要卡优先展示今年和累计数据（例如 LeetCode 今年通过 / 累计通过 / 提交，Duolingo 今年 / 累计学习时长）；Apple Health 运动概览；抖音 / 小红书按发布日汇总的观看量热力图。
 - **Obsidian 看板**：学习/健康热力图、DSH Token 本周折线、抖音与小红书合并的 CREATION 发布日历、本周时间网格和今日待办。
 - **自动同步**：API 内置 APScheduler（LeetCode / Duolingo / DSH / PSN）；macOS LaunchAgent 可选常驻 API、Chrome 导出脚本和 Infuse 导入。
 

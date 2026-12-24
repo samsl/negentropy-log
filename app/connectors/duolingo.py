@@ -67,7 +67,9 @@ class DuolingoClient:
         self.max_retries = max_retries
         self._owns_client = http_client is None
         self._client = http_client or httpx.Client(
-            timeout=timeout, headers=DEFAULT_HEADERS
+            timeout=timeout,
+            headers=DEFAULT_HEADERS,
+            trust_env=False,
         )
 
     @property

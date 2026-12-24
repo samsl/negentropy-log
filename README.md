@@ -47,7 +47,7 @@ All paths converge on `connector / importer → raw_record → normalizer → me
 - **Collect and persist**: connectors/importers → `raw_record` → normalizer → `metric_point` / `activity_event`.
 - **Idempotent by design**: unique constraints plus UPSERT; repeated syncs do not create duplicates, and raw data can be replayed.
 - **Query**: FastAPI endpoints for source status, metric series, range summaries, event timelines, and more.
-- **Long-term statistics**: LeetCode / Duolingo annual activity, streaks, and totals; Apple Health workout overviews; per-publish-date view heatmaps for Douyin and Xiaohongshu.
+- **Long-term statistics**: LeetCode / Duolingo annual activity, streaks, and totals; the learning summary cards prioritize the current year and all-time totals (for example LeetCode year solved / all-time solved and submissions, Duolingo year / all-time learning minutes); Apple Health workout overviews; per-publish-date view heatmaps for Douyin and Xiaohongshu.
 - **Obsidian dashboard**: learning and health heatmaps, a weekly DSH token line chart, a merged Douyin/Xiaohongshu CREATION calendar, a weekly time grid, and today's tasks.
 - **Automation**: APScheduler inside the API process for LeetCode / Duolingo / DSH / PSN; optional macOS LaunchAgents for the API, Chrome exporters, and Infuse.
 

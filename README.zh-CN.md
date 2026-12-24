@@ -24,7 +24,7 @@
 | **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 历史 xlsx 导入 | 创作者中心导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:30 | Chrome 登录 + Apple Events JavaScript |
 | **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 历史 xlsx 导入 | 创作服务平台导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:45 | Chrome 登录 + Apple Events JavaScript |
 
-「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。媒体方面 Trakt 本身有历史；如果用户从未用过 Trakt / Infuse，可以一次性导入豆瓣「看过」作为底稿。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
+「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。健康摘要卡会同时展示今年和历史的运动数据。媒体方面 Trakt 本身有历史；如果用户从未用过 Trakt / Infuse，可以一次性导入豆瓣「看过」作为底稿。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
 
 **豆瓣不是日常影音数据源。** 它只是给之前没有 Trakt / Infuse 历史的人准备的一次性 seed；因此不列在上表中，也不参与定时同步。在看板的 **Infuse** 标签下，Trakt 是主要跟踪源、macOS Infuse 数据库是本地 backup、豆瓣只是冷启动底稿。
 

@@ -370,6 +370,31 @@ def _health_payload(
             }
         )
 
+    all_workouts = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == APPLE_HEALTH_SOURCE,
+            ActivityEvent.kind == "apple_health.workout",
+        )
+    ).all()
+    lifetime_count = 0
+    lifetime_days: set[date] = set()
+    lifetime_minutes = 0.0
+    lifetime_energy = 0.0
+    lifetime_energy_count = 0
+    for event in all_workouts:
+        lifetime_count += 1
+        lifetime_days.add(event.local_date)
+        details = event.details if isinstance(event.details, dict) else {}
+        duration = details.get("duration_minutes")
+        if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+            lifetime_minutes += float(duration)
+        energy = details.get("energy_kcal")
+        if isinstance(energy, (int, float)) and not isinstance(energy, bool):
+            lifetime_energy += float(energy)
+            lifetime_energy_count += 1
+
     total_workout_minutes = sum(workout_minutes.values())
     workout_minutes_items = [
         {
@@ -406,6 +431,17 @@ def _health_payload(
             "average_energy_kcal": _minutes(
                 workout_energy / workout_energy_count
                 if workout_energy_count
+                else 0.0
+            ),
+        },
+        "lifetime": {
+            "count": lifetime_count,
+            "days": len(lifetime_days),
+            "minutes": _minutes(lifetime_minutes),
+            "energy_kcal": _minutes(lifetime_energy),
+            "average_energy_kcal": _minutes(
+                lifetime_energy / lifetime_energy_count
+                if lifetime_energy_count
                 else 0.0
             ),
         },

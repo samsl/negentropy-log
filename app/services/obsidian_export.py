@@ -19,7 +19,7 @@ from app.connectors import (
     LEETCODE_SOURCE,
     XIAOHONGSHU_SOURCE,
 )
-from app.models import ActivityEvent, MetricPoint, RawRecord, SourceAccount
+from app.models import ActivityEvent, MetricPoint, SourceAccount
 
 
 @dataclass(frozen=True)
@@ -687,81 +687,6 @@ def _minutes_to_hours(value: Any) -> float:
     return round(float(value or 0) / 60, 2)
 
 
-def _psn_daily_heatmap(
-    session: Session,
-    *,
-    year: int,
-    tz: tzinfo,
-) -> dict[str, Any]:
-    start_date = date(year, 1, 1)
-    end_date = date(year, 12, 31)
-    days = [
-        start_date + timedelta(days=offset)
-        for offset in range((end_date - start_date).days + 1)
-    ]
-    values = {day: 0.0 for day in days}
-    items_by_day: dict[date, list[dict[str, Any]]] = {day: [] for day in days}
-    records = session.scalars(
-        select(RawRecord)
-        .join(SourceAccount, SourceAccount.id == RawRecord.account_id)
-        .where(SourceAccount.source == "psn")
-        .order_by(RawRecord.fetched_at, RawRecord.id)
-    ).all()
-    previous: dict[str, float] | None = None
-    baseline_date: date | None = None
-    names: dict[str, str] = {}
-    for record in records:
-        payload = record.payload if isinstance(record.payload, dict) else {}
-        if payload.get("operation") != "psn_snapshot":
-            continue
-        titles = payload.get("titles")
-        if not isinstance(titles, list):
-            continue
-        totals: dict[str, float] = {}
-        for title in titles:
-            if not isinstance(title, dict):
-                continue
-            key = str(title.get("title_id") or title.get("name") or "").strip()
-            if not key:
-                continue
-            name = str(title.get("name") or "").strip()
-            if name:
-                names[key] = name
-            totals[key] = totals.get(key, 0.0) + float(title.get("play_minutes") or 0)
-        day = record.fetched_at.astimezone(tz).date()
-        if previous is None:
-            baseline_date = day
-        else:
-            for key, minutes in totals.items():
-                delta = minutes - previous.get(key, 0.0)
-                if delta <= 0:
-                    continue
-                if day in values:
-                    values[day] += delta
-                    items_by_day[day].append(
-                        {
-                            "title": names.get(key) or key,
-                            "minutes": round(delta, 2),
-                        }
-                    )
-        previous = totals
-    has_data = any(values.values())
-    return {
-        "has_data": has_data,
-        "year": year,
-        "since": baseline_date.isoformat() if baseline_date else "",
-        "days": [
-            {
-                "date": day.isoformat(),
-                "value": round(values.get(day, 0.0), 2),
-                "active": values.get(day, 0.0) > 0,
-                "games": items_by_day.get(day, []),
-            }
-            for day in days
-        ],
-    }
-
-
 def _gaming_payload(
     session: Session,
     *,
@@ -879,38 +804,6 @@ def _gaming_payload(
         )
     for game in recent + top:
         game.pop("title_ids", None)
-    last_played_values: dict[date, float] = {}
-    last_played_items: dict[date, list[dict[str, Any]]] = {}
-    for game in games:
-        raw_date = str(game.get("last_played") or "")
-        if not raw_date:
-            continue
-        try:
-            played_day = datetime.fromisoformat(raw_date).astimezone(tz).date()
-        except ValueError:
-            continue
-        if played_day.year != year:
-            continue
-        minutes = float(game.get("play_minutes") or 0)
-        last_played_values[played_day] = last_played_values.get(played_day, 0.0) + minutes
-        last_played_items.setdefault(played_day, []).append(
-            {
-                "title": game.get("name") or "未知游戏",
-                "minutes": round(minutes, 2),
-            }
-        )
-    last_played_days = []
-    cursor = date(year, 1, 1)
-    while cursor.year == year:
-        last_played_days.append(
-            {
-                "date": cursor.isoformat(),
-                "value": round(last_played_values.get(cursor, 0.0), 2),
-                "active": cursor in last_played_values,
-                "games": last_played_items.get(cursor, []),
-            }
-        )
-        cursor += timedelta(days=1)
     return {
         "has_data": True,
         "online_id": trophy_details.get("online_id") or "",
@@ -930,12 +823,6 @@ def _gaming_payload(
         "recent_games": recent,
         "top_games": top,
         "game_years": game_years,
-        "heatmap": _psn_daily_heatmap(session, year=year, tz=tz),
-        "last_played_heatmap": {
-            "has_data": bool(last_played_values),
-            "year": year,
-            "days": last_played_days,
-        },
     }
 
 

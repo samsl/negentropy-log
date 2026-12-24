@@ -112,7 +112,7 @@ All configuration lives in a local `.env` file; see `.env.example` for the templ
 
 DSH tokens require no account configuration. The source reads `~/.dsh/sessions` for the current user and syncs hourly at minute 7 when the API process has its scheduler enabled and session logs exist. Token totals include cache reads and are not a DeepSeek bill.
 
-PSN requires only `PSN_NPSSO`. On first use, the importer exchanges it for a local refresh-token cache written with mode `600` under `data/psn/`; subsequent syncs reuse and refresh that cache. Read-only collection follows PlayStation's private endpoints, so API changes and terms-of-use risk apply.
+PSN requires only `PSN_NPSSO`. On first use, the importer exchanges it for a local refresh-token cache written with mode `600` under `data/psn/`; subsequent syncs reuse and refresh that cache. Read-only collection follows PlayStation's private endpoints, so API changes and terms-of-use risk apply. PSN exposes cumulative playtime and last-played dates, not historical daily sessions; the daily game heatmap starts tracking incremental playtime from the first snapshot (2026-12-24 here) and fills as future syncs run.
 
 ## Connecting each source
 
@@ -201,7 +201,7 @@ uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 
 The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. New Trakt sync is a separate connector.
 
-The homepage now has three top-level tabs: **Current**, **Gaming**, and **Media**. The Gaming tab uses the exported `gaming` section for trophy counts, playtime, recent games, and the playtime ranking. The Media tab uses `watching`: movie and TV-show counts, a year heatmap whose tooltips list what was watched, and a hidden 2026 poster wall opened by the year button. No poster images are downloaded; poster walls use remote TMDb/Trakt URLs to keep the Vault small.
+The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses `watching`: movie/TV counts, a year heatmap whose tooltips list what was watched, and a 2026 year card that previews three posters and expands the poster wall when clicked. The game section uses `gaming`: trophy totals, playtime, and last-played-year cards whose lists show covers, playtime, and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
 
 ### Obsidian dashboard
 

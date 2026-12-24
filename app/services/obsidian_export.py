@@ -19,7 +19,7 @@ from app.connectors import (
     LEETCODE_SOURCE,
     XIAOHONGSHU_SOURCE,
 )
-from app.models import ActivityEvent, MetricPoint, SourceAccount
+from app.models import ActivityEvent, MetricPoint, RawRecord, SourceAccount
 
 
 @dataclass(frozen=True)
@@ -687,7 +687,87 @@ def _minutes_to_hours(value: Any) -> float:
     return round(float(value or 0) / 60, 2)
 
 
-def _gaming_payload(session: Session) -> dict[str, Any]:
+def _psn_daily_heatmap(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    days = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    values = {day: 0.0 for day in days}
+    items_by_day: dict[date, list[dict[str, Any]]] = {day: [] for day in days}
+    records = session.scalars(
+        select(RawRecord)
+        .join(SourceAccount, SourceAccount.id == RawRecord.account_id)
+        .where(SourceAccount.source == "psn")
+        .order_by(RawRecord.fetched_at, RawRecord.id)
+    ).all()
+    previous: dict[str, float] | None = None
+    baseline_date: date | None = None
+    names: dict[str, str] = {}
+    for record in records:
+        payload = record.payload if isinstance(record.payload, dict) else {}
+        if payload.get("operation") != "psn_snapshot":
+            continue
+        titles = payload.get("titles")
+        if not isinstance(titles, list):
+            continue
+        totals: dict[str, float] = {}
+        for title in titles:
+            if not isinstance(title, dict):
+                continue
+            key = str(title.get("title_id") or title.get("name") or "").strip()
+            if not key:
+                continue
+            name = str(title.get("name") or "").strip()
+            if name:
+                names[key] = name
+            totals[key] = totals.get(key, 0.0) + float(title.get("play_minutes") or 0)
+        day = record.fetched_at.astimezone(tz).date()
+        if previous is None:
+            baseline_date = day
+        else:
+            for key, minutes in totals.items():
+                delta = minutes - previous.get(key, 0.0)
+                if delta <= 0:
+                    continue
+                if day in values:
+                    values[day] += delta
+                    items_by_day[day].append(
+                        {
+                            "title": names.get(key) or key,
+                            "minutes": round(delta, 2),
+                        }
+                    )
+        previous = totals
+    has_data = any(values.values())
+    return {
+        "has_data": has_data,
+        "year": year,
+        "since": baseline_date.isoformat() if baseline_date else "",
+        "days": [
+            {
+                "date": day.isoformat(),
+                "value": round(values.get(day, 0.0), 2),
+                "active": values.get(day, 0.0) > 0,
+                "games": items_by_day.get(day, []),
+            }
+            for day in days
+        ],
+    }
+
+
+def _gaming_payload(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
     trophies = _latest_metric(session, source="psn", metric="psn.trophies_total")
     playtime = _latest_metric(session, source="psn", metric="psn.playtime_minutes")
     if trophies is None and playtime is None:
@@ -699,6 +779,21 @@ def _gaming_payload(session: Session) -> dict[str, Any]:
     raw_titles = playtime_details.get("titles")
     if not isinstance(raw_titles, list):
         raw_titles = []
+    raw_trophy_titles = playtime_details.get("trophy_titles")
+    if not isinstance(raw_trophy_titles, list):
+        raw_trophy_titles = []
+    trophies_by_name: dict[str, dict[str, Any]] = {}
+    for raw_trophy in raw_trophy_titles:
+        if not isinstance(raw_trophy, dict):
+            continue
+        trophy_name = str(raw_trophy.get("name") or "").strip()
+        if not trophy_name:
+            continue
+        current = trophies_by_name.get(trophy_name)
+        if current is None or int(raw_trophy.get("progress") or 0) > int(
+            current.get("progress") or 0
+        ):
+            trophies_by_name[trophy_name] = raw_trophy
     grouped: dict[str, dict[str, Any]] = {}
     for raw_title in raw_titles:
         if not isinstance(raw_title, dict):
@@ -715,6 +810,7 @@ def _gaming_payload(session: Session) -> dict[str, Any]:
                 "last_played": "",
                 "platforms": [],
                 "title_ids": [],
+                "image_url": str(raw_title.get("image_url") or ""),
             },
         )
         entry["play_minutes"] += float(raw_title.get("play_minutes") or 0)
@@ -727,16 +823,52 @@ def _gaming_payload(session: Session) -> dict[str, Any]:
         title_id = raw_title.get("title_id")
         if title_id is not None and title_id not in entry["title_ids"]:
             entry["title_ids"].append(title_id)
+        if not entry.get("image_url") and raw_title.get("image_url"):
+            entry["image_url"] = str(raw_title["image_url"])
     games = list(grouped.values())
     for game in games:
         game["play_minutes"] = round(game["play_minutes"], 2)
         game["play_hours"] = _minutes_to_hours(game["play_minutes"])
+        trophy = trophies_by_name.get(game["name"])
+        if trophy:
+            game["trophy"] = {
+                "progress": int(trophy.get("progress") or 0),
+                "earned": trophy.get("earned") or {},
+                "defined": trophy.get("defined") or {},
+                "last_updated": trophy.get("last_updated") or "",
+                "icon_url": trophy.get("icon_url") or "",
+            }
+        else:
+            game["trophy"] = None
     recent = sorted(
         (game for game in games if game["last_played"]),
         key=lambda game: game["last_played"],
         reverse=True,
     )[:6]
     top = sorted(games, key=lambda game: game["play_minutes"], reverse=True)[:6]
+    years: dict[str, list[dict[str, Any]]] = {}
+    for game in games:
+        year_key = str(game.get("last_played") or "")[:4]
+        if year_key.isdigit():
+            years.setdefault(year_key, []).append(game)
+    game_years = []
+    for year_key in sorted(years, reverse=True):
+        year_games = sorted(
+            years[year_key],
+            key=lambda game: game.get("play_minutes") or 0,
+            reverse=True,
+        )
+        game_years.append(
+            {
+                "year": int(year_key),
+                "game_count": len(year_games),
+                "games": year_games,
+                "preview_games": [
+                    {"name": game["name"], "image_url": game.get("image_url") or ""}
+                    for game in year_games[:3]
+                ],
+            }
+        )
     for game in recent + top:
         game.pop("title_ids", None)
     return {
@@ -757,6 +889,8 @@ def _gaming_payload(session: Session) -> dict[str, Any]:
         "playtime_hours": _minutes_to_hours(playtime.value if playtime else 0),
         "recent_games": recent,
         "top_games": top,
+        "game_years": game_years,
+        "heatmap": _psn_daily_heatmap(session, year=year, tz=tz),
     }
 
 
@@ -787,16 +921,25 @@ def _watching_payload(
     episodes = 0
     series_counts: dict[str, int] = {}
     poster_wall: dict[str, str] = {}
+    year_movies = 0
+    year_episodes = 0
+    year_series: set[str] = set()
     for event in events:
         media_type, series = _infuse_media(event)
         if media_type == "movie":
             movies += 1
             details = event.details if isinstance(event.details, dict) else {}
             poster_url = str(details.get("poster_url") or "").strip()
-            if event.local_date.year == year and poster_url:
-                poster_wall.setdefault(event.title or "", poster_url)
+            if event.local_date.year == year:
+                year_movies += 1
+                if poster_url:
+                    poster_wall.setdefault(event.title or "", poster_url)
         else:
             episodes += 1
+            if event.local_date.year == year:
+                year_episodes += 1
+                if series:
+                    year_series.add(series)
             if series:
                 series_counts[series] = series_counts.get(series, 0) + 1
         if event.local_date in values:
@@ -855,6 +998,22 @@ def _watching_payload(
             for title, url in sorted(poster_wall.items())
         ],
         "poster_wall_year": year,
+        "year_cards": [
+            {
+                "year": year,
+                "movies": year_movies,
+                "tv_shows": len(year_series),
+                "episodes": year_episodes,
+                "poster_previews": [
+                    {"title": title, "poster_url": url}
+                    for title, url in sorted(poster_wall.items())[:3]
+                ],
+                "poster_wall": [
+                    {"title": title, "poster_url": url}
+                    for title, url in sorted(poster_wall.items())
+                ],
+            }
+        ],
     }
 
 
@@ -1057,7 +1216,11 @@ def build_obsidian_dashboard(
             year=year,
             tz=generated_at.tzinfo,
         ),
-        "gaming": _gaming_payload(session),
+        "gaming": _gaming_payload(
+            session,
+            year=year,
+            tz=generated_at.tzinfo,
+        ),
         "dsh_tokens": _dsh_tokens_payload(
             session,
             generated_at=generated_at,

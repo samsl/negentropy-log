@@ -59,6 +59,32 @@ def _category(value: Any) -> str:
     return str(getattr(value, "value", value) or "")
 
 
+def _trophy_title_row(title: Any) -> dict[str, Any]:
+    earned = getattr(title, "earned_trophies", None)
+    defined = getattr(title, "defined_trophies", None)
+    platforms = getattr(title, "title_platform", None) or []
+    return {
+        "name": getattr(title, "title_name", None),
+        "communication_id": getattr(title, "np_communication_id", None),
+        "platform": sorted(_category(item) for item in platforms),
+        "progress": int(getattr(title, "progress", 0) or 0),
+        "earned": {
+            "bronze": int(getattr(earned, "bronze", 0) or 0),
+            "silver": int(getattr(earned, "silver", 0) or 0),
+            "gold": int(getattr(earned, "gold", 0) or 0),
+            "platinum": int(getattr(earned, "platinum", 0) or 0),
+        },
+        "defined": {
+            "bronze": int(getattr(defined, "bronze", 0) or 0),
+            "silver": int(getattr(defined, "silver", 0) or 0),
+            "gold": int(getattr(defined, "gold", 0) or 0),
+            "platinum": int(getattr(defined, "platinum", 0) or 0),
+        },
+        "last_updated": _iso(getattr(title, "last_updated_datetime", None)),
+        "icon_url": getattr(title, "title_icon_url", None),
+    }
+
+
 def _title_row(title: Any) -> dict[str, Any]:
     duration = getattr(title, "play_duration", None)
     return {
@@ -110,6 +136,7 @@ class PSNConnector:
             me = client.me()
             trophy = me.trophy_summary()
             titles = list(me.title_stats())
+            trophy_titles = list(me.trophy_titles())
             account_id = getattr(me, "account_id", "")
             online_id = getattr(me, "online_id", "")
         except PSNAWPAuthenticationError as exc:
@@ -147,6 +174,7 @@ class PSNConnector:
                 "earned_trophies": trophies,
             },
             "titles": [_title_row(title) for title in titles],
+            "trophy_titles": [_trophy_title_row(title) for title in trophy_titles],
         }
         digest = hashlib.sha256(
             json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode()
@@ -222,6 +250,7 @@ def normalize_psn(
             details={
                 "online_id": payload.get("online_id") or "",
                 "titles": clean_titles,
+                "trophy_titles": payload.get("trophy_titles") or [],
             },
         ),
         MetricDraft(

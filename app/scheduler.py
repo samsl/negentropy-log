@@ -8,7 +8,6 @@ from apscheduler.triggers.cron import CronTrigger
 
 from app.config import get_settings
 from app.connectors import (
-    DOUBAN_SOURCE,
     DSH_SOURCE,
     DUOLINGO_SOURCE,
     LEETCODE_SOURCE,
@@ -72,23 +71,6 @@ def create_scheduler() -> BackgroundScheduler | None:
             args=[DSH_SOURCE],
             id="dsh-token-usage-hourly",
             name="DSH token usage hourly sync",
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
-        )
-        jobs_added += 1
-
-    if settings.douban_user_id:
-        scheduler.add_job(
-            _run_scheduled_sync,
-            CronTrigger(
-                hour=23,
-                minute=40,
-                timezone=settings.tzinfo,
-            ),
-            args=[DOUBAN_SOURCE],
-            id="douban-daily",
-            name="Douban watched history daily sync",
             replace_existing=True,
             coalesce=True,
             max_instances=1,

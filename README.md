@@ -24,7 +24,7 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | **DSH (DeepSeek Harness)** | Daily token usage from local session logs (uncached input, output, cache read, cache write) | Reads session logs under `~/.dsh/sessions` | Hourly, inside the API process when session logs exist |
 | **Infuse (macOS history)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Local `com.firecore.media.meta.db` import | Manual / repeatable CLI import |
 | **PlayStation Network** | Trophy level / counts, total playtime, recent games, per-game playtime | NPSSO cookie; exchange once for a local refresh-token cache | Daily at 23:55 when configured and scheduler is enabled |
-| **Douban** | Watched movies and TV seasons with rating, tags, watched time, poster; a watched TV season counts all episodes | Public watched list from Douban numeric user ID; optional cookie for private lists | Daily at 23:40 when configured and scheduler is enabled |
+| **Douban** | Watched movies and TV seasons with rating, tags, watched time, poster; a watched TV season counts all episodes | Public watched list from Douban numeric user ID; optional cookie for private lists | Cold-start import only; no scheduled sync after that |
 
 ## What it does
 
@@ -120,7 +120,9 @@ DSH tokens require no account configuration. The source reads `~/.dsh/sessions` 
 
 PSN requires only `PSN_NPSSO`. On first use, the importer exchanges it for a local refresh-token cache written with mode `600` under `data/psn/`; subsequent syncs reuse and refresh that cache. Read-only collection follows PlayStation's private endpoints, so API changes and terms-of-use risk apply. PSN exposes cumulative playtime and last-played dates, not historical daily sessions; the daily game heatmap starts tracking incremental playtime from the first snapshot (2026-12-24 here) and fills as future syncs run.
 
-Douban uses `DOUBAN_USER_ID` to read the public "看过" list through the mobile page API. Each TV season is one watch record; the importer fetches that season's episode count and counts all episodes as watched. Poster and episode counts are cached locally. If the list is private, add `DOUBAN_COOKIE`.
+Douban uses `DOUBAN_USER_ID` to read the public "看过" list through the mobile page API. Each TV season is one watch record; the importer fetches that season's episode count and counts all episodes as watched. Poster and episode counts are cached locally. If the list is private, add `DOUBAN_COOKIE`. Douban is treated as a cold-start seed: after it is imported, it is not scheduled again; future media data is expected to come from Trakt.
+
+The merged media view uses Douban as the historical base and appends Infuse watched events newer than Douban's latest watched date, so the cold-start history and the current tail are both present without duplicate counting. Future Trakt events should follow the same merge path.
 
 ## Connecting each source
 
@@ -209,7 +211,7 @@ uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 
 The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. New Trakt sync is a separate connector.
 
-The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses `watching` and has separate **Infuse** and **Douban** source cards; each source has movie/TV counts, a year heatmap whose tooltips list what was watched, and a 2026 year card that previews three posters and expands the poster wall when clicked. The game section uses `gaming`: trophy totals, playtime, and last-played-year cards whose lists show covers, playtime, and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
+The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses merged `watching`: one 观影 summary, an all-time heatmap whose tooltips list what was watched, and year cards for every year with history (currently 2019, 2020, 2023, 2024, 2025, 2026); clicking a year card expands that year's poster wall. The game section uses `gaming`: trophy totals, playtime, and last-played-year cards whose lists show covers, playtime, and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
 
 ### Obsidian dashboard
 

@@ -1122,6 +1122,158 @@ def _watching_payload(
     return {**base}
 
 
+def _merged_watching_payload(
+    session: Session,
+    *,
+    year: int,
+    tz: tzinfo,
+) -> dict[str, Any]:
+    start_date = date(year, 1, 1)
+    end_date = date(year, 12, 31)
+    day_range = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    values = {day: 0.0 for day in day_range}
+    day_media: dict[date, list[dict[str, Any]]] = {day: [] for day in day_range}
+    douban_events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == "douban",
+            ActivityEvent.kind == "douban.watched",
+        )
+        .order_by(ActivityEvent.local_date, ActivityEvent.id)
+    ).all()
+    infuse_events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == "infuse",
+            ActivityEvent.kind == "infuse.watched",
+        )
+        .order_by(ActivityEvent.local_date, ActivityEvent.id)
+    ).all()
+    if douban_events:
+        latest_douban = max(event.local_date for event in douban_events)
+        infuse_events = [
+            event for event in infuse_events if event.local_date > latest_douban
+        ]
+    events = sorted(
+        [*douban_events, *infuse_events],
+        key=lambda event: (event.local_date, event.id),
+    )
+    if not events:
+        return {"has_data": False}
+    year_stats: dict[int, dict[str, Any]] = {}
+    movies = 0
+    episodes = 0
+    series_counts: dict[str, int] = {}
+    recent: list[dict[str, Any]] = []
+    for event in events:
+        details = event.details if isinstance(event.details, dict) else {}
+        is_infuse = event.kind == "infuse.watched"
+        if is_infuse:
+            media_type, series = _infuse_media(event)
+            tv = media_type == "episode"
+            event_episodes = 1
+        else:
+            tv = details.get("media_type") == "tv"
+            series = str(details.get("series") or details.get("title") or event.title or "")
+            event_episodes = int(details.get("episodes") or 0)
+        title = event.title or series
+        entry = year_stats.setdefault(
+            event.local_date.year,
+            {"movies": 0, "series": set(), "episodes": 0, "posters": {}},
+        )
+        if tv:
+            episodes += event_episodes
+            series_counts[series] = series_counts.get(series, 0) + 1
+            entry["series"].add(series)
+            entry["episodes"] += event_episodes
+        else:
+            movies += 1
+            entry["movies"] += 1
+            poster_url = str(details.get("poster_url") or "").strip()
+            if poster_url:
+                entry["posters"].setdefault(title, poster_url)
+        if event.local_date in values:
+            values[event.local_date] = 1.0
+            day_media[event.local_date].append(
+                {
+                    "title": title,
+                    "media_type": "episode" if tv else "movie",
+                    "series": series,
+                    "season": details.get("season") if not is_infuse else None,
+                    "episode": details.get("episode") if is_infuse else None,
+                    "episodes": event_episodes if tv and not is_infuse else None,
+                }
+            )
+        if len(recent) < 10:
+            recent.append(
+                {
+                    "title": title,
+                    "media_type": "episode" if tv else "movie",
+                    "series": series,
+                    "season": details.get("season") if not is_infuse else None,
+                    "episode": details.get("episode") if is_infuse else None,
+                    "date": event.local_date.isoformat(),
+                }
+            )
+    year_cards = []
+    for year_num in sorted(year_stats, reverse=True):
+        stats = year_stats[year_num]
+        poster_items = [
+            {"title": title, "poster_url": url}
+            for title, url in sorted(stats["posters"].items())
+        ]
+        year_cards.append(
+            {
+                "year": year_num,
+                "movies": stats["movies"],
+                "tv_shows": len(stats["series"]),
+                "episodes": stats["episodes"],
+                "poster_previews": poster_items[:3],
+                "poster_wall": poster_items,
+            }
+        )
+    current_card = next((card for card in year_cards if card["year"] == year), None)
+    if current_card is None:
+        current_posts: list[dict[str, Any]] = []
+        current_year = year
+    else:
+        current_posts = current_card["poster_wall"]
+        current_year = current_card["year"]
+    return {
+        "has_data": True,
+        "key": "merged",
+        "label": "观影",
+        "total": len(events),
+        "movies": movies,
+        "tv_shows": len(series_counts),
+        "episodes": episodes,
+        "series": [
+            {"name": name, "episodes": count}
+            for name, count in sorted(
+                series_counts.items(), key=lambda item: (-item[1], item[0])
+            )
+        ],
+        "days": [
+            {
+                "date": day.isoformat(),
+                "value": _number(values.get(day, 0.0)),
+                "active": values.get(day, 0.0) > 0,
+                "media": day_media.get(day, []),
+            }
+            for day in day_range
+        ],
+        "recent": recent,
+        "poster_wall": current_posts,
+        "poster_wall_year": current_year,
+        "year_cards": year_cards,
+    }
+
+
 def _dsh_tokens_payload(
     session: Session,
     *,
@@ -1316,7 +1468,7 @@ def build_obsidian_dashboard(
             tz=generated_at.tzinfo,
         ),
         "creation": creation,
-        "watching": _watching_payload(
+        "watching": _merged_watching_payload(
             session,
             year=year,
             tz=generated_at.tzinfo,

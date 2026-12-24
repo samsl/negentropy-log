@@ -52,6 +52,9 @@ from app.connectors.leetcode_cn import (
 from app.connectors.psn import SITE as PSN_SITE
 from app.connectors.psn import SOURCE as PSN_SOURCE
 from app.connectors.psn import PSNConnector, normalize_psn
+from app.connectors.trakt import SITE as TRAKT_SITE
+from app.connectors.trakt import SOURCE as TRAKT_SOURCE
+from app.connectors.trakt import TraktConnector, normalize_trakt
 from app.connectors.xiaohongshu import SITE as XIAOHONGSHU_SITE
 from app.connectors.xiaohongshu import SOURCE as XIAOHONGSHU_SOURCE
 from app.connectors.xiaohongshu import (
@@ -79,6 +82,8 @@ def get_normalizer(source: str, site: str = "") -> Normalizer:
         return normalize_douban
     if source == PSN_SOURCE:
         return normalize_psn
+    if source == TRAKT_SOURCE:
+        return normalize_trakt
     raise ValueError(f"No normalizer registered for source={source!r} site={site!r}")
 
 
@@ -99,6 +104,8 @@ __all__ = [
     "LEETCODE_SOURCE",
     "PSN_SITE",
     "PSN_SOURCE",
+    "TRAKT_SITE",
+    "TRAKT_SOURCE",
     "XIAOHONGSHU_SITE",
     "XIAOHONGSHU_SOURCE",
     "AppleHealthConnector",
@@ -120,6 +127,7 @@ __all__ = [
     "Normalizer",
     "PSNConnector",
     "RawEnvelope",
+    "TraktConnector",
     "XiaohongshuConnector",
     "get_normalizer",
     "normalize_apple_health",
@@ -130,5 +138,6 @@ __all__ = [
     "normalize_infuse",
     "normalize_leetcode_cn",
     "normalize_psn",
+    "normalize_trakt",
     "normalize_xiaohongshu",
 ]

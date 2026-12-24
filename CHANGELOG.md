@@ -289,4 +289,12 @@
 
 - README 的数据源表移除豆瓣；豆瓣只在冷启动说明中出现，不再作为日常数据源展示。
 - 明确目标影音架构：Trakt 主数据源、macOS Infuse 数据库作为 backup、豆瓣仅一次性冷启动。
-- 当前 Trakt connector 仍未实现；代码暂时继续使用豆瓣底稿 + Infuse 尾部。
+- 当时 Trakt connector 尚未实现；代码暂时继续使用豆瓣底稿 + Infuse 尾部。
+
+### Trakt 主影音数据源
+
+- 新增 Trakt OAuth device-code 授权、token 刷新与本机 `data/trakt/token.json` 缓存；新增 `auth trakt` / `sync trakt` CLI。
+- 新增 Trakt 历史连接器：拉取电影与剧集历史，剧集按日期 / 季聚合，记录片长、海报、show / season / episode。
+- 合并影音改为 Trakt 主、Infuse backup、豆瓣冷启动：豆瓣作为 seed 底稿，Trakt 覆盖 seed 之后的日期，Infuse 在 Trakt 没有覆盖的日期补位。
+- Trakt 海报通过本机 `/api/v1/media/poster` 代理；调度器在 token 存在时每日 23:45 同步。
+- README / AGENTS / 架构文档更新，当前测试 64 项通过。

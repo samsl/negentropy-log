@@ -21,24 +21,25 @@ The project is not about finding one perfect, one-off optimal decision. It is ab
 | **Apple Health** | Workouts, workout duration, and energy | Not required: MyActivityLog can upload existing HealthKit workouts (single, date range, or all). `export.zip` is optional and only useful for historical workouts / a raw archive | MyActivityLog or generic workout push to the local API | Push-driven; no fixed schedule | `APPLE_HEALTH_INGEST_TOKEN`; app / client setup |
 | **DSH (DeepSeek Harness)** | Daily token usage from local session logs | None; existing local session logs are read directly | Local session logs | In-process hourly at minute 7 | Local `~/.dsh/sessions`; no account configuration |
 | **PSN (PlayStation Network)** | Trophy level / counts, total playtime, recent games, per-game playtime | None needed; account totals are fetched | Private PSN API pull | In-process daily at 23:55 | `PSN_NPSSO`; local refresh-token cache |
-| **Infuse (macOS history)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Required local watch-history import from `com.firecore.media.meta.db` | Repeatable local DB import | Manual; optional LaunchAgent at 23:50 | Local Infuse database path |
+| **Trakt** | Watched movies and episodes, with show / season / episode fields and poster URLs | None; pulls the current Trakt account history | OAuth API pull | In-process daily at 23:45 when a token cache exists | `TRAKT_CLIENT_ID`; one-time `auth trakt` |
+| **Infuse (macOS history, backup)** | Watched movies, episodes, and deleted items retained in Infuse metadata | Optional local backup import from `com.firecore.media.meta.db` | Repeatable local DB import | Manual; optional LaunchAgent at 23:50 | Local Infuse database path |
 | **Douyin** | Publish time, title, content type, review status, views, likes, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:30 when installed | Chrome login + Apple Events JavaScript |
 | **Xiaohongshu** | Publish time, title, content type, views, impressions, likes, favorites, shares, follower gain, and other metrics | Historical xlsx imports | Official export from Creator Center; optional Daily Chrome export | LaunchAgent at 23:45 when installed | Chrome login + Apple Events JavaScript |
 
 "Cold start" means data that cannot be rebuilt from a live endpoint and needs an initial import. Not every source needs one: Infuse supplies local watch history, and LeetCode / Duolingo histories are optional backfills. Apple Health workouts do not need a cold start if MyActivityLog is used; `export.zip` is optional for historical workout imports. LeetCode and Duolingo still need their normal credentials for ongoing collection.
 
-**Douban is not an ongoing media source.** It is only a one-time seed that imports earlier movie / TV history; it is intentionally not listed in the table above and not scheduled. The target media setup is Trakt as the primary source, the macOS Infuse database as backup, and Douban only as the cold-start seed. The Trakt connector is not implemented yet.
+**Douban is not an ongoing media source.** It is only a one-time seed that imports earlier movie / TV history; it is intentionally not listed in the table above and not scheduled. The media setup is Trakt as the primary source, the macOS Infuse database as backup, and Douban only as the cold-start seed.
 
-**Trakt is not implemented yet.** The target media path is Trakt for ongoing watch events, Infuse as a local backup, and Douban only as a one-time cold-start seed. Douban and Infuse history are currently merged by date, with Douban's latest watched date as the boundary, so the two sources do not double count.
+Trakt is now the primary media source; Infuse fills dates that Trakt does not cover as the local backup, and Douban remains a one-time cold-start seed. Douban and the post-seed sources are merged by date, with Douban's latest watched date as the seed boundary; on a date present in Trakt, Trakt takes precedence over Infuse.
 
 ## Connection modes
 
-- **Pull connectors**: LeetCode, Duolingo, DSH, PSN.
+- **Pull connectors**: LeetCode, Duolingo, DSH, PSN, Trakt.
 - **Local database import**: Infuse.
 - **File imports**: optional Apple Health `export.zip` for historical workouts, Douyin / Xiaohongshu xlsx, and the separate Douban cold-start seed.
 - **HTTP push**: Apple Health workouts through MyActivityLog or the generic ingest API.
 - **Browser automation**: macOS Chrome scripts for Douyin and Xiaohongshu xlsx exports.
-- **Media merge**: Douban history plus Infuse tail; future Trakt events are expected to join the same path.
+- **Media merge**: Trakt primary, Infuse backup, Douban seed.
 
 All paths converge on `connector / importer → raw_record → normalizer → metric_point / activity_event`. Cold start is a timing distinction, not a separate database path.
 
@@ -54,7 +55,7 @@ All paths converge on `connector / importer → raw_record → normalizer → me
 ## Data flow
 
 ```text
-LeetCode / Duolingo / DSH / PSN ──> connectors ─┐
+LeetCode / Duolingo / DSH / PSN / Trakt ──> connectors ─┐
 Apple Health / Douyin / Xiaohongshu / Douban ──┤
 Infuse local database ───────────> importers ───┼─> raw_record
                                                    ↓
@@ -80,6 +81,9 @@ cp .env.example .env
 # Edit .env: at minimum set LEETCODE_CN_USERNAME or DUOLINGO_USERNAME
 
 uv run python -m app.cli init-db
+
+# Trakt media (one-time browser authorization)
+# uv run python -m app.cli auth trakt
 
 # Learning data
 uv run python -m app.cli sync leetcode --all-years
@@ -127,6 +131,8 @@ All configuration lives in a local `.env` file; see `.env.example` for the templ
 | `PSN_NPSSO` | empty | PSN NPSSO cookie; exchanged for a local refresh-token cache under `data/psn/` |
 | `DOUBAN_USER_ID` | empty | Douban numeric user ID for the public watched movies / TV list |
 | `DOUBAN_COOKIE` | empty | Optional Douban browser cookie for private watched lists |
+| `TRAKT_CLIENT_ID` | empty | Trakt API application client ID; used by `auth trakt` and history sync |
+| `TRAKT_CLIENT_SECRET` | empty | Optional Trakt client secret; device-code and refresh flows work with the client ID alone |
 | `OBSIDIAN_DASHBOARD_PATH` | empty | Dashboard JSON output path; auto-export runs after a successful sync when set |
 | `APPLE_HEALTH_INGEST_TOKEN` | empty | Token for Apple Health / workout ingest; related endpoints are disabled when empty |
 | `SCHEDULER_ENABLED` | `false` | Whether the API process starts its in-process scheduler |
@@ -137,9 +143,9 @@ DSH tokens require no account configuration. The source reads `~/.dsh/sessions` 
 
 PSN requires only `PSN_NPSSO`. On first use, the importer exchanges it for a local refresh-token cache written with mode `600` under `data/psn/`; subsequent syncs reuse and refresh that cache. Read-only collection follows PlayStation's private endpoints, so API changes and terms-of-use risk apply. PSN exposes cumulative playtime and last-played dates, not historical daily sessions; the homepage no longer shows a game heatmap.
 
-Douban uses `DOUBAN_USER_ID` to read the public "看过" list through the mobile page API. Each TV season is one watch record; the importer fetches that season's episode count and counts all episodes as watched. Poster and episode counts are cached locally. If the list is private, add `DOUBAN_COOKIE`. Douban is treated as a cold-start seed: after it is imported, it is not scheduled again; future media data is expected to come from Trakt.
+Douban uses `DOUBAN_USER_ID` to read the public "看过" list through the mobile page API. Each TV season is one watch record; the importer fetches that season's episode count and counts all episodes as watched. Poster and episode counts are cached locally. If the list is private, add `DOUBAN_COOKIE`. Douban is treated as a cold-start seed: after it is imported, it is not scheduled again; ongoing media data comes from Trakt.
 
-The merged media view uses Douban as the historical base and appends Infuse watched events newer than Douban's latest watched date, so the cold-start history and the current tail are both present without duplicate counting. Future Trakt events should follow the same merge path.
+The merged media view uses Douban as the cold-start base, Trakt as the primary source after the seed boundary, and Infuse as a local backup on dates Trakt does not cover. On dates present in Trakt, Trakt takes precedence.
 
 ## Connecting each source
 
@@ -212,6 +218,22 @@ uv run python -m app.cli sync dsh
 
 The importer aggregates token usage from `assistant/message` events by day, including uncached input, output, cache read, and cache write. The metric is `dsh.tokens_daily`.
 
+### Trakt
+
+Create a Trakt API application, set `TRAKT_CLIENT_ID` in `.env`, then authorize once:
+
+```bash
+uv run python -m app.cli auth trakt
+```
+
+The command prints a verification URL and a short code. Tokens are stored under `data/trakt/token.json` with mode `600`; access tokens are refreshed automatically. `TRAKT_CLIENT_SECRET` is optional for the device-code / PKCE-style setup.
+
+```bash
+uv run python -m app.cli sync trakt
+```
+
+Trakt history is the primary media source. It supplies movies and episodes (show, season, episode) and poster URLs. Old history from Douban is used only as the cold-start seed; Infuse acts as the local backup when Trakt has no events on a date.
+
 ### Infuse local history
 
 The Infuse macOS client keeps an iCloud-synced SQLite database at:
@@ -226,9 +248,9 @@ Import watched files and metadata-only watched entries (including deleted librar
 uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
 ```
 
-The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. The optional LaunchAgent `com.negentropy-log.infuse` runs the same import daily at 23:50. New Trakt sync is still a separate, not-yet-implemented connector.
+The importer copies the database without fighting the running Infuse lock, stores a snapshot under `data/infuse/imports/`, and writes `infuse.watched` events. Infuse does not backfill old watched history to Trakt; this local import is the route for historical records. The optional LaunchAgent `com.negentropy-log.infuse` runs the same import daily at 23:50. Trakt is the primary media source; Infuse remains the local backup.
 
-The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses merged `watching`: one Infuse summary with movie/TV/episode counts and total watch time, an all-time heatmap whose tooltips list what was watched, and year cards for every year with history (currently 2019, 2020, 2023, 2024, 2025, 2026), each showing watch hours and expanding that year's poster wall. Douban poster images require a Referer, so the homepage loads them through the local API endpoint `/api/v1/media/poster`; no poster files are stored in the Vault. The game section uses `gaming`: playtime, a PlayStation trophy-tier breakdown (platinum / gold / silver / bronze icons replacing the old total), and last-played-year cards showing playtime and trophies, whose lists show covers and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
+The homepage now has two top-level tabs: **Current** and **Temperature** (温度). Temperature merges games and media under a welcome note about diversity and the LLM-temperature analogy. The media section uses merged `watching`: one Infuse summary with movie/TV/episode counts and total watch time, an all-time heatmap whose tooltips list what was watched, and year cards for every year with history (currently 2019, 2020, 2023, 2024, 2025, 2026), each showing watch hours and expanding that year's poster wall. Douban and Trakt poster images are loaded through the local API endpoint `/api/v1/media/poster`; no poster files are stored in the Vault. The game section uses `gaming`: playtime, a PlayStation trophy-tier breakdown (platinum / gold / silver / bronze icons replacing the old total), and last-played-year cards showing playtime and trophies, whose lists show covers and per-game trophy progress. No poster or game-cover images are downloaded; cards use remote URLs to keep the Vault small.
 
 ### Obsidian dashboard
 
@@ -254,8 +276,9 @@ Set `SCHEDULER_ENABLED=true` and keep the API process running (the API LaunchAge
 | Duolingo | 23:30 daily | `DUOLINGO_USERNAME` is set |
 | DSH tokens | Every hour at minute 7 | `~/.dsh/sessions` exists |
 | PSN | 23:55 daily | `PSN_NPSSO` is set |
+| Trakt | 23:45 daily | `data/trakt/token.json` exists after `auth trakt` |
 
-LeetCode and Duolingo times come from `LEETCODE_SYNC_HOUR` / `LEETCODE_SYNC_MINUTE` and `DUOLINGO_SYNC_HOUR` / `DUOLINGO_SYNC_MINUTE`. PSN is fixed at 23:55 and DSH at minute 7. Douban is intentionally not scheduled; Apple Health uses push. When `OBSIDIAN_DASHBOARD_PATH` is set, every successful CLI or scheduled sync also writes the dashboard JSON.
+LeetCode and Duolingo times come from `LEETCODE_SYNC_HOUR` / `LEETCODE_SYNC_MINUTE` and `DUOLINGO_SYNC_HOUR` / `DUOLINGO_SYNC_MINUTE`. PSN is fixed at 23:55, DSH at minute 7, and Trakt at 23:45. Douban is intentionally not scheduled; Apple Health uses push. When `OBSIDIAN_DASHBOARD_PATH` is set, every successful CLI or scheduled sync also writes the dashboard JSON.
 
 ### macOS LaunchAgents
 
@@ -329,7 +352,7 @@ uv run ruff check app tests migrations
 uv run alembic check
 ```
 
-The current suite has **61 passing tests**. Connector tests use synthetic fixtures in `tests/fixtures/` and do not call real platforms.
+The current suite has **64 passing tests**. Connector tests use synthetic fixtures in `tests/fixtures/` and do not call real platforms.
 
 ## Known limitations
 
@@ -339,4 +362,4 @@ The current suite has **61 passing tests**. Connector tests use synthetic fixtur
 - Douyin only provides the follower gain found in the export, not current total followers. Views are grouped by upload date, not by the date views occurred. Xiaohongshu exports do not include note IDs.
 - DSH token counts are local session telemetry and are not a DeepSeek bill.
 - A complete frontend and API authentication beyond ingest/workout-compatible endpoints are not implemented.
-- The Trakt connector is not implemented yet; Douban remains the cold-start media seed and Infuse the local tail.
+- Trakt media history is merged after the Douban cold-start boundary; Infuse is used only as a backup for dates not covered by Trakt.

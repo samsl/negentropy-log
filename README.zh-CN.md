@@ -20,24 +20,25 @@
 | **Apple Health** | workout、运动时长、热量 | 无需冷启动：MyActivityLog 可上传已有 HealthKit workout（单条、日期范围或全部）。`export.zip` 是可选项，只用于历史 workout 导入 / 原始归档 | MyActivityLog 或通用 workout ingest 推送到本机 API | 推送驱动，无固定时间 | `APPLE_HEALTH_INGEST_TOKEN`；App / 客户端配置 |
 | **DSH（DeepSeek Harness）** | 本机 session 的每日 Token usage | 无；直接读取已有本地日志 | 本机 session 日志 | API 进程每小时第 7 分钟 | 本机 `~/.dsh/sessions`，无账号配置 |
 | **PSN（PlayStation Network）** | 奖杯等级与数量、累计游戏时长、最近游玩、单游戏时长 | 无；直接拉取账号累计数据 | PSN 非公开接口拉取 | API 进程每日 23:55 | `PSN_NPSSO`；本机 refresh-token 缓存 |
-| **Infuse（macOS 历史）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 必须从本地 `com.firecore.media.meta.db` 导入观看历史 | 可重复导入本机数据库 | 手动；可选 LaunchAgent 23:50 | 本机 Infuse 数据库路径 |
+| **Trakt** | 已看电影 / 剧集，含剧集 / 季 / 集字段和海报 URL | 无；直接拉取 Trakt 账号历史 | OAuth API 拉取 | 有 token 缓存时 API 进程每日 23:45 | `TRAKT_CLIENT_ID`；一次 `auth trakt` |
+| **Infuse（macOS 历史，backup）** | 已看电影 / 剧集，以及元数据中保留的已删除记录 | 可选的本地 backup 导入 | 可重复导入本机数据库 | 手动；可选 LaunchAgent 23:50 | 本机 Infuse 数据库路径 |
 | **抖音** | 作品发布时间、标题、体裁、审核状态、播放、点赞、粉丝增量等 | 历史 xlsx 导入 | 创作者中心导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:30 | Chrome 登录 + Apple Events JavaScript |
 | **小红书** | 笔记发布时间、标题、体裁、观看、曝光、点赞、收藏、分享、涨粉等 | 历史 xlsx 导入 | 创作服务平台导出；可选每日 Chrome 自动导出 | 安装 LaunchAgent 后每日 23:45 | Chrome 登录 + Apple Events JavaScript |
 
 「冷启动」指无法从持续接口重建、需要先导入一次的数据。不是每个数据源都需要冷启动：Infuse 提供本机观看历史，LeetCode / Duolingo 的历史回填是可选的。Apple Health 的 workout 只要用 MyActivityLog 就不需要冷启动；`export.zip` 只用于可选的旧 workout 导入。LeetCode 和 Duolingo 的日常采集仍需要常规配置。
 
-**豆瓣不是日常影音数据源。** 它只是一次性的历史导入底稿，用来补齐更早的电影 / 剧集记录；因此不列在上表中，也不参与定时同步。目标影音架构是 Trakt 作为主数据源、macOS Infuse 数据库作为 backup、豆瓣只做冷启动。Trakt connector 尚未实现。
+**豆瓣不是日常影音数据源。** 它只是一次性的历史导入底稿，用来补齐更早的电影 / 剧集记录；因此不列在上表中，也不参与定时同步。影音架构是 Trakt 作为主数据源、macOS Infuse 数据库作为 backup、豆瓣只做冷启动。
 
-**Trakt 尚未实现。** 目标影音路径是 Trakt 负责持续观看事件、Infuse 作为本机 backup、豆瓣只做一次性冷启动底稿。当前先把豆瓣和 Infuse 按观看日期合并，以豆瓣最后观看日期为边界，避免重复计数。
+Trakt 现在是主要影音数据源；Infuse 在 Trakt 没有覆盖的日期作为本地 backup 填充；豆瓣仍只作为一次性冷启动底稿。豆瓣和 Trakt 按日期合并，以豆瓣最后观看日期为 seed 边界；Trakt 已有事件的日期优先于 Infuse。
 
 ## 接入方式
 
-- **拉取接口**：LeetCode、Duolingo、DSH、PSN。
+- **拉取接口**：LeetCode、Duolingo、DSH、PSN、Trakt。
 - **本机数据库导入**：Infuse。
 - **文件导入**：可选的 Apple Health `export.zip` 历史 workout 导入、抖音 / 小红书 xlsx，以及独立的豆瓣冷启动底稿。
 - **HTTP 推送**：Apple Health workout 通过 MyActivityLog 或通用 ingest 接口进入。
 - **浏览器自动化**：macOS Chrome 脚本导出抖音 / 小红书 xlsx。
-- **影音合并**：豆瓣历史 + Infuse 尾部；未来 Trakt 预期进入同一路径。
+- **影音合并**：Trakt 主、Infuse backup、豆瓣冷启动。
 
 所有路径最终都汇聚到 `connector / importer → raw_record → normalizer → metric_point / activity_event`。冷启动只是数据进入时机不同，不是第二条入库路径。
 
@@ -53,7 +54,7 @@
 ## 数据流
 
 ```text
-LeetCode / Duolingo / DSH / PSN ──> connectors ─┐
+LeetCode / Duolingo / DSH / PSN / Trakt ──> connectors ─┐
 Apple Health / Douyin / Xiaohongshu / Douban ──┤
 Infuse local database ───────────> importers ───┼─> raw_record
                                                    ↓
@@ -79,6 +80,9 @@ cp .env.example .env
 # 编辑 .env：至少填写 LEETCODE_CN_USERNAME 或 DUOLINGO_USERNAME
 
 uv run python -m app.cli init-db
+
+# Trakt 影音（一次性浏览器授权）
+# uv run python -m app.cli auth trakt
 
 # 学习数据
 uv run python -m app.cli sync leetcode --all-years
@@ -126,6 +130,8 @@ uv run uvicorn app.main:app --reload
 | `PSN_NPSSO` | 空 | PSN NPSSO Cookie；首次换取 `data/psn/` 下的本机 refresh-token 缓存 |
 | `DOUBAN_USER_ID` | 空 | 豆瓣数字用户 ID，用于读取公开的看过电影 / 剧集列表 |
 | `DOUBAN_COOKIE` | 空 | 可选，读取私密豆瓣列表时的浏览器 Cookie |
+| `TRAKT_CLIENT_ID` | 空 | Trakt API 应用的 client ID；用于 `auth trakt` 和历史同步 |
+| `TRAKT_CLIENT_SECRET` | 空 | 可选 Trakt client secret；device-code / PKCE 流程只用 client ID 也可以工作 |
 | `OBSIDIAN_DASHBOARD_PATH` | 空 | 看板 JSON 输出路径；填写后同步成功就自动导出 |
 | `APPLE_HEALTH_INGEST_TOKEN` | 空 | Apple Health / workout 推送鉴权 Token；为空时相关接口关闭 |
 | `SCHEDULER_ENABLED` | `false` | 是否由 API 进程启动定时同步 |
@@ -136,9 +142,9 @@ DSH Token 没有账号配置：它读取当前用户的 `~/.dsh/sessions`，存�
 
 PSN 只需要 `PSN_NPSSO`。首次使用会换取本机 refresh-token 缓存，写入 `data/psn/` 且权限为 `600`；后续同步复用并自动刷新。PSN 是只读的非公开接口，存在接口变更和平台使用条款风险；它也**不提供历史每日时长**，首页不再展示游戏热力图。
 
-豆瓣通过 `DOUBAN_USER_ID` 读取公开的「看过」列表；每条电视剧季记录会补抓该季集数，并按全季集数计入。若列表私密，需要额外设置 `DOUBAN_COOKIE`。豆瓣作为冷启动底稿导入后不再定时读取；后续影音数据预期由 Trakt 提供。
+豆瓣通过 `DOUBAN_USER_ID` 读取公开的「看过」列表；每条电视剧季记录会补抓该季集数，并按全季集数计入。若列表私密，需要额外设置 `DOUBAN_COOKIE`。豆瓣作为冷启动底稿导入后不再定时读取；后续影音数据由 Trakt 提供。
 
-合并后的影音视图以豆瓣历史为底稿，再追加比豆瓣最后观看日期更新的 Infuse 记录，避免重复计数；后续 Trakt 事件也会沿同一条合并路径进入。
+合并后的影音视图以豆瓣作为冷启动底稿，Trakt 作为 seed 边界后的主数据源，Infuse 在 Trakt 没有覆盖的日期作为本地 backup；Trakt 已有事件的日期优先于 Infuse。
 
 ## 各数据源接入
 
@@ -211,6 +217,32 @@ uv run python -m app.cli sync dsh
 
 脚本按 `assistant/message` 的 usage 汇总每日 Token，包含未缓存输入、输出、缓存读取和缓存写入。指标为 `dsh.tokens_daily`。
 
+### Trakt
+
+创建 Trakt API 应用，在 `.env` 中设置 `TRAKT_CLIENT_ID`，然后授权一次：
+
+```bash
+uv run python -m app.cli auth trakt
+```
+
+命令会输出验证 URL 和短代码。Token 写入 `data/trakt/token.json`，权限 `600`；access token 过期后会自动刷新。`TRAKT_CLIENT_SECRET` 对 device-code / PKCE 流程是可选的。
+
+```bash
+uv run python -m app.cli sync trakt
+```
+
+Trakt 历史是主要影音数据源，提供电影、剧集（show / season / episode）和海报 URL。豆瓣旧历史只作为冷启动底稿；Infuse 在 Trakt 没有事件的日期作为本地 backup。
+
+### Infuse 本机历史
+
+Infuse 是本地 backup：导入已看电影 / 剧集和元数据中保留的已删除记录：
+
+```bash
+uv run python -m app.cli import infuse /path/to/com.firecore.media.meta.db
+```
+
+导入器会复制数据库避开 Infuse 运行中的锁，把快照存到 `data/infuse/imports/`，写入 `infuse.watched` 事件。可选的 LaunchAgent `com.negentropy-log.infuse` 会在每天 23:50 执行同样导入。
+
 ### Obsidian 看板
 
 设置 `OBSIDIAN_DASHBOARD_PATH` 后，同步成功会自动导出；也可以手动：
@@ -219,7 +251,7 @@ uv run python -m app.cli sync dsh
 uv run python -m app.cli export obsidian
 ```
 
-首页现在有「当前 / 温度」两个顶层 tab：温度 tab 把游戏和影音合在一起，用一段 welcome 说明解释多样性与大模型 temperature 的类比。影音使用合并后的 `watching`：一个 Infuse 摘要（电影 / 电视剧 / 剧集数量 + 总观看时间）、按天观看内容热力图，以及所有有记录的年份卡（当前为 2019、2020、2023、2024、2025、2026）；年份卡包含观看总时间并可展开该年远程海报墙。豆瓣海报需要 Referer，因此首页通过本机 API `/api/v1/media/poster` 代理加载，不把海报文件放进 Vault。游戏使用 `gaming`（时长、PS 奖杯分档图标 —— 白金 / 金 / 银 / 铜替代总奖杯数、按最近游玩年份的年份卡，年份卡包含总时长和总奖杯，点击展开带封面和奖杯进度的游戏列表）。不在 Vault 里下载海报或游戏封面。
+首页现在有「当前 / 温度」两个顶层 tab：温度 tab 把游戏和影音合在一起，用一段 welcome 说明解释多样性与大模型 temperature 的类比。影音使用合并后的 `watching`：一个 Infuse 摘要（电影 / 电视剧 / 剧集数量 + 总观看时间）、按天观看内容热力图，以及所有有记录的年份卡（当前为 2019、2020、2023、2024、2025、2026）；年份卡包含观看总时间并可展开该年远程海报墙。豆瓣和 Trakt 海报通过本机 API `/api/v1/media/poster` 代理加载，不把海报文件放进 Vault。游戏使用 `gaming`（时长、PS 奖杯分档图标 —— 白金 / 金 / 银 / 铜替代总奖杯数、按最近游玩年份的年份卡，年份卡包含总时长和总奖杯，点击展开带封面和奖杯进度的游戏列表）。不在 Vault 里下载海报或游戏封面。
 
 当前 dashboard JSON 为 **v13**。`creation.sources[]` 同时包含抖音和小红书，两者在首页合并为一个 CREATION 卡片，用 tab 切换热力图；另外顶层还有 `health`、`watching`、`gaming`、`dsh_tokens` 和 `alerts[]`。看板前端目前与个人 Obsidian Vault 绑定，不在本仓库中；本仓库负责生成稳定的 JSON。
 
@@ -237,8 +269,9 @@ uv run python -m app.cli export obsidian
 | Duolingo | 每日 23:30 | 配置了 `DUOLINGO_USERNAME` |
 | DSH Token | 每小时第 7 分钟 | 存在 `~/.dsh/sessions` |
 | PSN | 每日 23:55 | 配置了 `PSN_NPSSO` |
+| Trakt | 每日 23:45 | `auth trakt` 后存在 `data/trakt/token.json` |
 
-LeetCode / Duolingo 的时间由 `LEETCODE_SYNC_HOUR` / `LEETCODE_SYNC_MINUTE` 和 `DUOLINGO_SYNC_HOUR` / `DUOLINGO_SYNC_MINUTE` 控制；PSN 固定 23:55，DSH 固定每小时第 7 分钟。豆瓣有意不参与定时同步；Apple Health 走推送。设置 `OBSIDIAN_DASHBOARD_PATH` 后，每次成功的 CLI 或定时同步都会自动导出看板 JSON。
+LeetCode / Duolingo 的时间由 `LEETCODE_SYNC_HOUR` / `LEETCODE_SYNC_MINUTE` 和 `DUOLINGO_SYNC_HOUR` / `DUOLINGO_SYNC_MINUTE` 控制；PSN 固定 23:55，DSH 固定每小时第 7 分钟，Trakt 固定 23:45。豆瓣有意不参与定时同步；Apple Health 走推送。设置 `OBSIDIAN_DASHBOARD_PATH` 后，每次成功的 CLI 或定时同步都会自动导出看板 JSON。
 
 ### macOS LaunchAgent
 
@@ -312,7 +345,7 @@ uv run ruff check app tests migrations
 uv run alembic check
 ```
 
-当前 **61 项测试通过**。连接器测试使用 `tests/fixtures/` 的合成数据，不访问真实平台。
+当前 **64 项测试通过**。连接器测试使用 `tests/fixtures/` 的合成数据，不访问真实平台。
 
 ## 已知限制
 

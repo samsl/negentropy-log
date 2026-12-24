@@ -21,9 +21,12 @@ from app.connectors import (
     INFUSE_SOURCE,
     LEETCODE_SOURCE,
     PSN_SOURCE,
+    TRAKT_SOURCE,
     XIAOHONGSHU_SOURCE,
     get_normalizer,
 )
+from app.connectors.base import ConnectorError
+from app.connectors.trakt import authorize_device
 from app.db import SessionLocal
 from app.models import SourceAccount
 from app.services.apple_health_import import import_apple_health
@@ -59,6 +62,31 @@ def _print_json(payload: Any) -> None:
 def _cmd_init_db(_args: argparse.Namespace) -> int:
     _run_migrations()
     print("数据库迁移完成")
+    return 0
+
+
+def _cmd_auth(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    if args.source != TRAKT_SOURCE:
+        print("错误：auth 目前只支持 trakt。", file=sys.stderr)
+        return 2
+    client_id = (settings.trakt_client_id or "").strip()
+    if not client_id:
+        print("配置错误：TRAKT_CLIENT_ID is not configured", file=sys.stderr)
+        return 2
+    try:
+        authorize_device(
+            client_id,
+            client_secret=settings.trakt_client_secret,
+            on_code=lambda data: print(
+                f"打开 {data.get('verification_url')}，输入代码 {data.get('user_code')}",
+                flush=True,
+            ),
+        )
+    except ConnectorError as exc:
+        print(f"授权失败：{exc}", file=sys.stderr)
+        return 1
+    print("Trakt 授权完成。")
     return 0
 
 
@@ -267,7 +295,11 @@ def build_parser() -> argparse.ArgumentParser:
     init_db = subparsers.add_parser("init-db", help="创建 / 迁移 SQLite 数据库")
     init_db.set_defaults(func=_cmd_init_db)
 
-    supported_sources = [LEETCODE_SOURCE, DUOLINGO_SOURCE, DSH_SOURCE, PSN_SOURCE, DOUBAN_SOURCE]
+    supported_sources = [LEETCODE_SOURCE, DUOLINGO_SOURCE, DSH_SOURCE, PSN_SOURCE, DOUBAN_SOURCE, TRAKT_SOURCE]
+    auth = subparsers.add_parser("auth", help="授权外部数据源")
+    auth.add_argument("source", choices=[TRAKT_SOURCE], help="数据源")
+    auth.set_defaults(func=_cmd_auth)
+
     sync = subparsers.add_parser("sync", help="同步一个数据源")
     sync.add_argument("source", choices=supported_sources, help="数据源")
     sync.add_argument("--username", help="覆盖该数据源的用户名配置")

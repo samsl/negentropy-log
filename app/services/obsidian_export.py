@@ -831,13 +831,30 @@ def _merged_watching_payload(
         )
         .order_by(ActivityEvent.local_date, ActivityEvent.id)
     ).all()
+    trakt_events = session.scalars(
+        select(ActivityEvent)
+        .join(SourceAccount, SourceAccount.id == ActivityEvent.account_id)
+        .where(
+            SourceAccount.source == "trakt",
+            ActivityEvent.kind == "trakt.watched",
+        )
+        .order_by(ActivityEvent.local_date, ActivityEvent.id)
+    ).all()
     if douban_events:
         latest_douban = max(event.local_date for event in douban_events)
         infuse_events = [
             event for event in infuse_events if event.local_date > latest_douban
         ]
+        trakt_events = [
+            event for event in trakt_events if event.local_date > latest_douban
+        ]
+    if trakt_events:
+        trakt_dates = {event.local_date for event in trakt_events}
+        infuse_events = [
+            event for event in infuse_events if event.local_date not in trakt_dates
+        ]
     events = sorted(
-        [*douban_events, *infuse_events],
+        [*douban_events, *trakt_events, *infuse_events],
         key=lambda event: (event.local_date, event.id),
     )
     if not events:
@@ -851,10 +868,15 @@ def _merged_watching_payload(
     for event in events:
         details = event.details if isinstance(event.details, dict) else {}
         is_infuse = event.kind == "infuse.watched"
+        is_trakt = event.kind == "trakt.watched"
         if is_infuse:
             media_type, series = _infuse_media(event)
             tv = media_type == "episode"
             event_episodes = 1
+        elif is_trakt:
+            tv = details.get("media_type") == "tv"
+            series = str(details.get("series") or event.title or "")
+            event_episodes = int(details.get("episodes") or 0)
         else:
             tv = details.get("media_type") == "tv"
             series = str(details.get("series") or details.get("title") or event.title or "")
@@ -886,7 +908,7 @@ def _merged_watching_payload(
                     "media_type": "episode" if tv else "movie",
                     "series": series,
                     "season": details.get("season") if not is_infuse else None,
-                    "episode": details.get("episode") if is_infuse else None,
+                    "episode": details.get("episode") if (is_infuse or is_trakt) else None,
                     "episodes": event_episodes if tv and not is_infuse else None,
                 }
             )

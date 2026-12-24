@@ -17,12 +17,14 @@ from app.connectors import (
     DUOLINGO_SOURCE,
     LEETCODE_SOURCE,
     PSN_SOURCE,
+    TRAKT_SOURCE,
     Connector,
     DoubanConnector,
     DshUsageConnector,
     DuolingoConnector,
     LeetCodeCNConnector,
     PSNConnector,
+    TraktConnector,
     get_normalizer,
 )
 from app.db import utcnow
@@ -352,6 +354,27 @@ def sync_source(
             triggered_by=triggered_by,
             timezone_name=settings.timezone,
             all_years=all_years,
+            fetched_at=fetched_at,
+        )
+        _maybe_export_obsidian_dashboard(session, settings)
+        return outcome
+
+    if source == TRAKT_SOURCE:
+        client_id = (settings.trakt_client_id or "").strip()
+        if not client_id:
+            raise SyncConfigError("TRAKT_CLIENT_ID is not configured")
+        active_connector = connector or TraktConnector(
+            client_id,
+            client_secret=settings.trakt_client_secret,
+            timeout=20.0,
+        )
+        outcome = sync_connector(
+            session,
+            connector=active_connector,
+            external_id="trakt",
+            display_name="Trakt",
+            triggered_by=triggered_by,
+            timezone_name=settings.timezone,
             fetched_at=fetched_at,
         )
         _maybe_export_obsidian_dashboard(session, settings)

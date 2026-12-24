@@ -12,7 +12,9 @@ from app.connectors import (
     DUOLINGO_SOURCE,
     LEETCODE_SOURCE,
     PSN_SOURCE,
+    TRAKT_SOURCE,
 )
+from app.connectors.trakt import TOKEN_PATH as TRAKT_TOKEN_PATH
 from app.db import SessionLocal
 from app.services.sync import SyncConfigError, sync_source
 
@@ -88,6 +90,23 @@ def create_scheduler() -> BackgroundScheduler | None:
             args=[PSN_SOURCE],
             id="psn-daily",
             name="PlayStation daily sync",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+        jobs_added += 1
+
+    if settings.trakt_client_id and TRAKT_TOKEN_PATH.is_file():
+        scheduler.add_job(
+            _run_scheduled_sync,
+            CronTrigger(
+                hour=23,
+                minute=45,
+                timezone=settings.tzinfo,
+            ),
+            args=[TRAKT_SOURCE],
+            id="trakt-daily",
+            name="Trakt daily sync",
             replace_existing=True,
             coalesce=True,
             max_instances=1,

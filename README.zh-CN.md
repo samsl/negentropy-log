@@ -202,7 +202,7 @@ uv run python -m app.cli sync dsh
 uv run python -m app.cli export obsidian
 ```
 
-首页现在有「当前 / 温度」两个顶层 tab：温度 tab 把游戏和影音合在一起，用一段 welcome 说明解释多样性与大模型 temperature 的类比。影音使用合并后的 `watching`：一个 Infuse 摘要（电影 / 电视剧 / 剧集数量 + 总观看时间）、按天观看内容热力图，以及所有有记录的年份卡（当前为 2019、2020、2023、2024、2025、2026）；年份卡包含观看总时间并可展开该年远程海报墙。豆瓣海报需要 Referer，因此首页通过本机 API `/api/v1/media/poster` 代理加载，不把海报文件放进 Vault。游戏使用 `gaming`（奖杯 / 时长、最近游玩日热力图兜底、按最近游玩年份的年份卡，年份卡包含总时长和总奖杯，点击展开带封面和奖杯进度的游戏列表）。不在 Vault 里下载海报或游戏封面。
+首页现在有「当前 / 温度」两个顶层 tab：温度 tab 把游戏和影音合在一起，用一段 welcome 说明解释多样性与大模型 temperature 的类比。影音使用合并后的 `watching`：一个 Infuse 摘要（电影 / 电视剧 / 剧集数量 + 总观看时间）、按天观看内容热力图，以及所有有记录的年份卡（当前为 2019、2020、2023、2024、2025、2026）；年份卡包含观看总时间并可展开该年远程海报墙。豆瓣海报需要 Referer，因此首页通过本机 API `/api/v1/media/poster` 代理加载，不把海报文件放进 Vault。游戏使用 `gaming`（PS 奖杯图标、时长、最近游玩日热力图兜底、按最近游玩年份的年份卡，年份卡包含总时长和总奖杯，点击展开带封面和奖杯进度的游戏列表）。不在 Vault 里下载海报或游戏封面。
 
 当前 dashboard JSON 为 **v13**。`creation.sources[]` 同时包含抖音和小红书，两者在首页合并为一个 CREATION 卡片，用 tab 切换热力图；另外顶层还有 `health`、`watching`、`gaming`、`dsh_tokens` 和 `alerts[]`。看板前端目前与个人 Obsidian Vault 绑定，不在本仓库中；本仓库负责生成稳定的 JSON。
 

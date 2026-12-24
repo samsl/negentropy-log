@@ -871,6 +871,38 @@ def _gaming_payload(
         )
     for game in recent + top:
         game.pop("title_ids", None)
+    last_played_values: dict[date, float] = {}
+    last_played_items: dict[date, list[dict[str, Any]]] = {}
+    for game in games:
+        raw_date = str(game.get("last_played") or "")
+        if not raw_date:
+            continue
+        try:
+            played_day = datetime.fromisoformat(raw_date).astimezone(tz).date()
+        except ValueError:
+            continue
+        if played_day.year != year:
+            continue
+        minutes = float(game.get("play_minutes") or 0)
+        last_played_values[played_day] = last_played_values.get(played_day, 0.0) + minutes
+        last_played_items.setdefault(played_day, []).append(
+            {
+                "title": game.get("name") or "未知游戏",
+                "minutes": round(minutes, 2),
+            }
+        )
+    last_played_days = []
+    cursor = date(year, 1, 1)
+    while cursor.year == year:
+        last_played_days.append(
+            {
+                "date": cursor.isoformat(),
+                "value": round(last_played_values.get(cursor, 0.0), 2),
+                "active": cursor in last_played_values,
+                "games": last_played_items.get(cursor, []),
+            }
+        )
+        cursor += timedelta(days=1)
     return {
         "has_data": True,
         "online_id": trophy_details.get("online_id") or "",
@@ -891,6 +923,11 @@ def _gaming_payload(
         "top_games": top,
         "game_years": game_years,
         "heatmap": _psn_daily_heatmap(session, year=year, tz=tz),
+        "last_played_heatmap": {
+            "has_data": bool(last_played_values),
+            "year": year,
+            "days": last_played_days,
+        },
     }
 
 

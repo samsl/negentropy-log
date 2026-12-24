@@ -6,6 +6,7 @@ from app.api.v1 import (
     duolingo,
     events,
     ingest,
+    media,
     meta,
     metrics,
     myactivitylog,
@@ -22,4 +23,5 @@ api_router.include_router(events.router)
 api_router.include_router(meta.router)
 api_router.include_router(duolingo.router)
 api_router.include_router(ingest.router)
+api_router.include_router(media.router)
 api_router.include_router(myactivitylog.router)

@@ -36,6 +36,7 @@
 - `scripts/douyin_daily.py`：macOS 上通过 AppleScript 控制本机 Chrome，在 `content/manage` 点「导出数据」并调用导入；使用独立 Chrome 窗口，不保存 Cookie。
 - `scripts/xiaohongshu_daily.py`：macOS 上通过 AppleScript 控制本机 Chrome，在 `statistics/data-analysis` 点「导出数据」并调用导入；使用独立 Chrome 窗口，不保存 Cookie。
 - `app/api/v1/ingest.py`：带 `X-Ingest-Token` 的通用 workout ingest 接口。
+- `app/api/v1/media.py`：本机海报代理，仅允许豆瓣图片域名，带 Referer 拉取并内存缓存。
 - `app/api/v1/myactivitylog.py`：MyActivityLog 兼容接口 `POST/GET /api/v1/workouts`（`X-API-Key`）和 `/api/health`；免费 App 可把 Apple Health workout 同步到本机。
 - `app/api/v1/`：FastAPI 路由；`metrics.py` 同时提供 `/metrics` 与 `/summary`。
 - `app/metrics/registry.py`：指标字典（名称、单位、聚合方式、说明）。
